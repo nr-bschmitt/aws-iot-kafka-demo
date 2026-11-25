@@ -1,0 +1,153 @@
+# NRDOT collector for PostgreSQL monitoring (nrpostgresql receiver). Installed by
+# `make otel-postgres` with the open-telemetry/opentelemetry-collector chart, following
+# https://docs.newrelic.com/docs/opentelemetry/db360/postgresql/hosted/
+#
+# The receiver endpoint is `postgres:5432`, the same address the apps use, because New
+# Relic links APM services to the database entity by matching connection address and port.
+mode: deployment
+replicaCount: 1
+
+image:
+  repository: newrelic/nrdot-collector
+  tag: "2.9.0"
+  pullPolicy: IfNotPresent
+
+command:
+  name: nrdot-collector
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+resources:
+  requests:
+    memory: 256Mi
+    cpu: 100m
+  limits:
+    memory: 512Mi
+
+extraEnvs:
+  - name: NEW_RELIC_LICENSE_KEY
+    valueFrom:
+      secretKeyRef:
+        name: newrelic-license
+        key: license-key
+  - name: PG_MONITOR_USER
+    valueFrom:
+      secretKeyRef:
+        name: postgres-monitor
+        key: username
+  - name: PG_MONITOR_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: postgres-monitor
+        key: password
+  - name: PG_DATABASE
+    valueFrom:
+      secretKeyRef:
+        name: postgres-credentials
+        key: database
+
+ports:
+  jaeger-compact: { enabled: false }
+  jaeger-thrift: { enabled: false }
+  jaeger-grpc: { enabled: false }
+  zipkin: { enabled: false }
+
+config:
+  receivers:
+    jaeger: null
+    zipkin: null
+
+    nrpostgresql:
+      endpoint: "postgres:5432"
+      username: ${env:PG_MONITOR_USER}
+      password: ${env:PG_MONITOR_PASSWORD}
+      databases:
+        - ${env:PG_DATABASE}
+      collection_interval: 15s
+      # The demo Postgres has no TLS, and the receiver connects with sslmode=require by default.
+      tls:
+        insecure: true
+      events:
+        db.server.top_query:
+          enabled: true
+        db.server.query_sample:
+          enabled: true
+        db.server.query_plan:
+          enabled: true
+      top_query_collection:
+        max_rows_per_query: 1000
+        top_n_query: 200
+        collection_interval: 60s
+        allowed_comment_keys: [nr_service_guid]
+      query_sample_collection:
+        max_rows_per_query: 1000
+        allowed_comment_keys: [nr_service_guid]
+      resource_attributes:
+        db.system.version:
+          enabled: true
+      # Needed for the out-of-the-box dashboard but disabled by default.
+      metrics:
+        postgresql.database.locks:
+          enabled: true
+        postgresql.deadlocks:
+          enabled: true
+        postgresql.function.calls:
+          enabled: true
+        postgresql.query.conflicts:
+          enabled: true
+        postgresql.sequential_scans:
+          enabled: true
+        postgresql.temp.io:
+          enabled: true
+        postgresql.temp_files:
+          enabled: true
+
+  processors:
+    batch: {}
+    batch/metrics:
+      send_batch_size: 8192
+      send_batch_max_size: 8192
+      timeout: 10s
+
+  exporters:
+    otlp_http/newrelic:
+      endpoint: "https://otlp.nr-data.net:4318"   # NR US. EU: https://otlp.eu01.nr-data.net:4318
+      headers:
+        api-key: ${env:NEW_RELIC_LICENSE_KEY}
+      compression: gzip
+      sending_queue:
+        enabled: true
+        sizer: bytes
+        queue_size: 100_000_000
+        num_consumers: 10
+        batch:
+          sizer: bytes
+          max_size: 1_000_000
+          min_size: 0
+          flush_timeout: 5s
+      retry_on_failure:
+        enabled: true
+        initial_interval: 5s
+        max_interval: 30s
+        max_elapsed_time: 300s
+
+  service:
+    pipelines:
+      traces: null
+      metrics:
+        receivers: [nrpostgresql]
+        processors: [batch/metrics]
+        exporters: [otlp_http/newrelic]
+      logs:
+        receivers: [nrpostgresql]
+        processors: [batch]
+        exporters: [otlp_http/newrelic]

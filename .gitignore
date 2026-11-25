@@ -1,0 +1,27 @@
+# Terraform
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfvars
+!example.tfvars
+.terraform.lock.hcl
+crash.log
+
+# .NET
+bin/
+obj/
+*.user
+TestResults/
+
+# Secrets / local
+.env
+*.pem
+*.key
+
+# Dev container
+.devcontainer/
+
+# Other stuff
+deleteme/
+# Internal working notes and unrelated files: never commit
+docs/HANDOFF.md

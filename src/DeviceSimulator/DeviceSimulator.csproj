@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>IotDemo.DeviceSimulator</RootNamespace>
+    <AssemblyName>DeviceSimulator</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.*" />
+    <PackageReference Include="MQTTnet" Version="4.3.7.1207" />
+    <!-- NewRelic.Agent drops the profiler + agent into ./newrelic on build/publish. -->
+    <PackageReference Include="NewRelic.Agent" Version="10.*" />
+    <PackageReference Include="NewRelic.Agent.Api" Version="10.*" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Shared\Shared.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,6 @@
+apiVersion: v2
+name: iot-demo
+description: New Relic end-to-end distributed tracing demo (IoT Core -> MSK -> .NET -> Postgres -> Debezium -> .NET)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

@@ -1,0 +1,37 @@
+# MSK has auto.create.topics.enable=false, so the topics are created before anything else is installed.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kafka-topics
+  labels:
+    {{- include "iot-demo.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-5"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 4
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: kafka-topics
+          image: {{ .Values.kafkaCli.image }}
+          env:
+            {{- include "iot-demo.kafkaEnv" . | nindent 12 }}
+          command: ["/bin/bash", "-ec"]
+          args:
+            - |
+              {{- include "iot-demo.kafkaCliSetup" . | nindent 14 }}
+              for topic in {{ .Values.kafka.rawTopic }} {{ .Values.kafka.cdcTopic }}; do
+                /opt/kafka/bin/kafka-topics.sh \
+                  --bootstrap-server "${KAFKA_BOOTSTRAP_SERVERS}" \
+                  --command-config /tmp/client.properties \
+                  --create --if-not-exists \
+                  --topic "${topic}" \
+                  --partitions {{ .Values.kafka.partitions }} \
+                  --replication-factor {{ .Values.kafka.replicationFactor }}
+              done
+              /opt/kafka/bin/kafka-topics.sh \
+                --bootstrap-server "${KAFKA_BOOTSTRAP_SERVERS}" \
+                --command-config /tmp/client.properties --list

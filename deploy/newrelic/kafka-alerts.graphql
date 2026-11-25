@@ -1,0 +1,32 @@
+# Run in the NerdGraph explorer (api.newrelic.com/graphiql) with variables:
+#   {"accountId": <account id>, "policyId": "<alert policy id>"}
+
+mutation Kafkaconsumerlaghigh($accountId: Int!, $policyId: ID!) {
+  alertsNrqlConditionStaticCreate(
+    accountId: $accountId
+    policyId: $policyId
+    condition: {
+      name: "Kafka consumer lag high"
+      enabled: true
+      nrql: { query: "SELECT latest(kafka.consumer_group.lag_sum) FROM Metric WHERE kafka.cluster.name = 'nr-iot-dt-demo' FACET group, topic" }
+      signal: { aggregationWindow: 60, aggregationMethod: EVENT_FLOW, aggregationDelay: 120 }
+      valueFunction: SINGLE_VALUE
+      terms: [{ threshold: 100, thresholdDuration: 300, thresholdOccurrences: ALL, operator: ABOVE, priority: CRITICAL }]
+    }
+  ) { id name }
+}
+
+mutation Kafkaconsumergrouphasnomembers($accountId: Int!, $policyId: ID!) {
+  alertsNrqlConditionStaticCreate(
+    accountId: $accountId
+    policyId: $policyId
+    condition: {
+      name: "Kafka consumer group has no members"
+      enabled: true
+      nrql: { query: "SELECT latest(kafka.consumer_group.members) FROM Metric WHERE kafka.cluster.name = 'nr-iot-dt-demo' FACET group" }
+      signal: { aggregationWindow: 60, aggregationMethod: EVENT_FLOW, aggregationDelay: 120 }
+      valueFunction: SINGLE_VALUE
+      terms: [{ threshold: 1, thresholdDuration: 180, thresholdOccurrences: ALL, operator: BELOW, priority: CRITICAL }]
+    }
+  ) { id name }
+}

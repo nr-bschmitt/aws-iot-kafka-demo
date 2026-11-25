@@ -1,0 +1,148 @@
+{{- if .Values.deviceSimulator.enabled }}
+{{- $v := .Values.deviceSimulator }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: device-simulator
+  labels:
+    {{- include "iot-demo.labels" . | nindent 4 }}
+    app.kubernetes.io/name: device-simulator
+spec:
+  replicas: {{ $v.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: device-simulator
+  template:
+    metadata:
+      labels:
+        {{- include "iot-demo.labels" . | nindent 8 }}
+        app.kubernetes.io/name: device-simulator
+    spec:
+      containers:
+        - name: device-simulator
+          image: {{ include "iot-demo.image" (dict "root" $ "name" "device-simulator") }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            {{- include "iot-demo.newrelicEnv" (dict "root" $ "appName" $v.appName) | nindent 12 }}
+            - name: IOT_ENDPOINT
+              valueFrom:
+                configMapKeyRef: { name: {{ .Values.platform.configMap }}, key: IOT_ENDPOINT }
+            - name: POD_NAME
+              valueFrom:
+                fieldRef: { fieldPath: metadata.name }
+            # The IoT policy allows client ids matching sim-*
+            - name: IOT_CLIENT_ID
+              value: sim-$(POD_NAME)
+            - name: DEVICE_COUNT
+              value: {{ $v.deviceCount | quote }}
+            - name: PUBLISH_INTERVAL_MS
+              value: {{ $v.publishIntervalMs | quote }}
+          resources:
+            {{- toYaml $v.resources | nindent 12 }}
+          volumeMounts:
+            - name: iot-cert
+              mountPath: /etc/iot
+              readOnly: true
+      volumes:
+        - name: iot-cert
+          secret:
+            secretName: {{ .Values.platform.iotCertSecret }}
+{{- end }}
+{{- if .Values.ingestConsumer.enabled }}
+{{- $v := .Values.ingestConsumer }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ingest-consumer
+  labels:
+    {{- include "iot-demo.labels" . | nindent 4 }}
+    app.kubernetes.io/name: ingest-consumer
+spec:
+  replicas: {{ $v.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ingest-consumer
+  template:
+    metadata:
+      labels:
+        {{- include "iot-demo.labels" . | nindent 8 }}
+        app.kubernetes.io/name: ingest-consumer
+    spec:
+      containers:
+        - name: ingest-consumer
+          image: {{ include "iot-demo.image" (dict "root" $ "name" "ingest-consumer") }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            {{- include "iot-demo.newrelicEnv" (dict "root" $ "appName" $v.appName) | nindent 12 }}
+            {{- include "iot-demo.kafkaEnv" . | nindent 12 }}
+            - name: RAW_TOPIC
+              value: {{ .Values.kafka.rawTopic | quote }}
+            - name: KAFKA_GROUP_ID
+              value: {{ $v.groupId | quote }}
+            - name: PG_HOST
+              value: postgres
+            # Prepends the APM entity GUID to each SQL statement so New Relic can link
+            # this service to the PostgreSQL entity (needs .NET agent 10.54.0+).
+            - name: NEW_RELIC_TRANSACTION_TRACER_SQL_METADATA_COMMENTS_ENABLED
+              value: "1"
+            - name: PG_DATABASE
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.platform.postgresSecret }}, key: database }
+            - name: PG_USER
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.platform.postgresSecret }}, key: username }
+            - name: PG_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.platform.postgresSecret }}, key: password }
+            - name: SCENARIO_DELAY_FILE
+              value: /etc/scenario/ingest-delay-ms
+          # Directory mount (no subPath) so the kubelet refreshes edits to the ConfigMap.
+          volumeMounts:
+            - name: scenario-control
+              mountPath: /etc/scenario
+              readOnly: true
+          resources:
+            {{- toYaml $v.resources | nindent 12 }}
+      volumes:
+        - name: scenario-control
+          configMap:
+            name: scenario-control
+{{- end }}
+{{- if .Values.cdcConsumer.enabled }}
+{{- $v := .Values.cdcConsumer }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cdc-consumer
+  labels:
+    {{- include "iot-demo.labels" . | nindent 4 }}
+    app.kubernetes.io/name: cdc-consumer
+spec:
+  replicas: {{ $v.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: cdc-consumer
+  template:
+    metadata:
+      labels:
+        {{- include "iot-demo.labels" . | nindent 8 }}
+        app.kubernetes.io/name: cdc-consumer
+    spec:
+      containers:
+        - name: cdc-consumer
+          image: {{ include "iot-demo.image" (dict "root" $ "name" "cdc-consumer") }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            {{- include "iot-demo.newrelicEnv" (dict "root" $ "appName" $v.appName) | nindent 12 }}
+            {{- include "iot-demo.kafkaEnv" . | nindent 12 }}
+            - name: CDC_TOPIC
+              value: {{ .Values.kafka.cdcTopic | quote }}
+            - name: KAFKA_GROUP_ID
+              value: {{ $v.groupId | quote }}
+            - name: ALERT_TEMPERATURE_C
+              value: {{ $v.alertTemperatureC | quote }}
+          resources:
+            {{- toYaml $v.resources | nindent 12 }}
+{{- end }}

@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="Shared/Shared.csproj" />
+  <Project Path="DeviceSimulator/DeviceSimulator.csproj" />
+  <Project Path="IngestConsumer/IngestConsumer.csproj" />
+  <Project Path="CdcConsumer/CdcConsumer.csproj" />
+  <Project Path="Shared.Tests/Shared.Tests.csproj" />
+</Solution>

@@ -1,0 +1,187 @@
+# OpenTelemetry Collector (NRDOT) that sends Kafka cluster, topic and consumer-group
+# metrics from Amazon MSK to New Relic. Installed by `make otel-kafka` with the
+# open-telemetry/opentelemetry-collector chart, following
+# https://docs.newrelic.com/docs/opentelemetry/integrations/kafka/overview/
+#
+# Differences from the documented Kubernetes (Strimzi) setup:
+#  - Only the kafkametrics receiver is used. The documented JMX/Prometheus
+#    pipelines need a JMX exporter injected into the broker JVMs, which MSK doesn't allow.
+#  - The receiver connects to MSK over TLS with SASL/SCRAM-SHA-512.
+#
+# Brokers (`config.receivers.kafka_metrics/cluster.brokers`) are set by `make otel-kafka`
+# from the Terraform output, because helm needs a list there.
+mode: deployment
+replicaCount: 1
+
+image:
+  repository: newrelic/nrdot-collector
+  tag: "2.9.0"
+  pullPolicy: IfNotPresent
+
+command:
+  name: nrdot-collector
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+resources:
+  requests:
+    memory: 256Mi
+    cpu: 100m
+  limits:
+    memory: 512Mi
+
+extraEnvs:
+  - name: NEW_RELIC_LICENSE_KEY
+    valueFrom:
+      secretKeyRef:
+        name: newrelic-license
+        key: license-key
+  - name: MSK_USERNAME
+    valueFrom:
+      secretKeyRef:
+        name: msk-scram
+        key: username
+  - name: MSK_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: msk-scram
+        key: password
+  - name: KAFKA_CLUSTER_NAME
+    valueFrom:
+      configMapKeyRef:
+        name: platform-config
+        key: CLUSTER_NAME
+
+# Unused default ports
+ports:
+  jaeger-compact: { enabled: false }
+  jaeger-thrift: { enabled: false }
+  jaeger-grpc: { enabled: false }
+  zipkin: { enabled: false }
+
+config:
+  receivers:
+    jaeger: null
+    zipkin: null
+
+    kafka_metrics/cluster:
+      # brokers: set by `make otel-kafka`
+      collection_interval: 30s
+      protocol_version: 2.0.0
+      scrapers: [brokers, topics, consumers]
+      # Skip internal topics (__consumer_offsets, ...) at the source
+      topic_match: "^[^_].*$"
+      auth:
+        sasl:
+          mechanism: SCRAM-SHA-512
+          username: ${env:MSK_USERNAME}
+          password: ${env:MSK_PASSWORD}
+      tls: {}   # TLS with the system CA bundle (MSK certs are Amazon-signed)
+      metrics:
+        kafka.topic.min_insync_replicas:
+          enabled: true
+        kafka.topic.replication_factor:
+          enabled: true
+        kafka.partition.replicas:
+          enabled: false
+        kafka.partition.oldest_offset:
+          enabled: false
+        kafka.partition.current_offset:
+          enabled: true   # topic throughput = rate of change per partition
+
+  exporters:
+    otlp_grpc/backend:
+      endpoint: https://otlp.nr-data.net:4317   # NR US. EU: https://otlp.eu01.nr-data.net:4317
+      sending_queue:
+        num_consumers: 4
+        queue_size: 1000
+      retry_on_failure:
+        enabled: true
+      headers:
+        api-key: ${env:NEW_RELIC_LICENSE_KEY}
+
+  processors:
+    batch/export:
+      send_batch_size: 1024
+      timeout: 30s
+
+    memory_limiter:
+      limit_percentage: 80
+      spike_limit_percentage: 30
+      check_interval: 1s
+
+    resource/cluster-name:
+      attributes:
+        - key: kafka.cluster.name
+          value: ${env:KAFKA_CLUSTER_NAME}
+          action: upsert
+
+    # Safety net for internal topics (topic_match handles the receiver side)
+    filter/internal_topics:
+      metrics:
+        datapoint:
+          - 'attributes["topic"] != nil and IsMatch(attributes["topic"], "^__.*")'
+
+    transform/remove_attributes:
+      metric_statements:
+        - context: metric
+          statements:
+            - set(description, "") where description != ""
+            - set(unit, "") where unit != ""
+        - context: resource
+          statements:
+            - delete_key(attributes, "server.address")
+            - delete_key(attributes, "server.port")
+            - delete_key(attributes, "service.instance.id")
+            - delete_key(attributes, "host.name")
+            - delete_key(attributes, "k8s.pod.uid")
+            - delete_key(attributes, "url.scheme")
+
+    # Aggregate partition metrics to topic level
+    metrics_transform/topic-aggregation:
+      transforms:
+        - include: kafka.partition.replicas_in_sync
+          action: insert
+          new_name: kafka.partition.replicas_in_sync.total
+          operations:
+            - action: aggregate_labels
+              label_set: [topic]
+              aggregation_type: sum
+
+    filter/exclude_partition_replicas_metric:
+      metrics:
+        exclude:
+          match_type: strict
+          metric_names:
+            - kafka.partition.replicas_in_sync
+
+    cumulative_to_delta:
+
+  service:
+    pipelines:
+      # Drop the chart's default pipelines; only the Kafka pipeline runs.
+      traces: null
+      logs: null
+      metrics: null
+
+      metrics/cluster/kafkametrics:
+        receivers: [kafka_metrics/cluster]
+        processors:
+          - resource/cluster-name
+          - filter/internal_topics
+          - transform/remove_attributes
+          - metrics_transform/topic-aggregation
+          - filter/exclude_partition_replicas_metric
+          - memory_limiter
+          - cumulative_to_delta
+          - batch/export
+        exporters: [otlp_grpc/backend]

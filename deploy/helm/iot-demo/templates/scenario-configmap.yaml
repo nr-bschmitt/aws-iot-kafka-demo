@@ -1,0 +1,11 @@
+{{- if .Values.ingestConsumer.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: scenario-control
+  labels:
+    {{- include "iot-demo.labels" . | nindent 4 }}
+data:
+  # Mounted into ingest-consumer at /etc/scenario. Edited by `make scenario-lag-on|off`.
+  ingest-delay-ms: {{ .Values.scenarios.ingestDelayMs | toString | quote }}
+{{- end }}

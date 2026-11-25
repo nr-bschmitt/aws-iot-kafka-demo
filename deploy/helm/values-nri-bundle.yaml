@@ -1,0 +1,28 @@
+# New Relic Kubernetes integration (nri-bundle).
+# global.licenseKey and global.cluster are passed by `make operators` with --set.
+global:
+  lowDataMode: true
+
+# Infrastructure agent + K8s cluster explorer
+newrelic-infrastructure:
+  privileged: true
+
+kube-state-metrics:
+  enabled: true
+
+kubeEvents:
+  enabled: true
+
+# Adds K8s metadata (pod, node, deployment) env vars to APM agents (enabled by default)
+nri-metadata-injection:
+  enabled: true
+
+# Fluent Bit container log forwarding. Combined with the .NET agents' local log
+# decoration, this gives "logs in context" on every span.
+logging:
+  enabled: true
+newrelic-logging:
+  lowDataMode: true
+
+newrelic-prometheus-agent:
+  enabled: false

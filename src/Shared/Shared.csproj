@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>IotDemo.Shared</RootNamespace>
+    <AssemblyName>IotDemo.Shared</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Confluent.Kafka" Version="2.*" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Console" Version="10.*" />
+    <PackageReference Include="NewRelic.Agent.Api" Version="10.*" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Shared.Tests" />
+  </ItemGroup>
+</Project>

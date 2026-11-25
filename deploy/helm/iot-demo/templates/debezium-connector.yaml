@@ -1,0 +1,59 @@
+{{- $d := .Values.debezium }}
+{{- $secret := printf "%s/%s" .Release.Namespace .Values.platform.postgresSecret }}
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaConnector
+metadata:
+  name: {{ $d.connectorName }}
+  labels:
+    {{- include "iot-demo.labels" . | nindent 4 }}
+    strimzi.io/cluster: {{ .Values.kafkaConnect.name }}
+spec:
+  class: io.debezium.connector.postgresql.PostgresConnector
+  tasksMax: 1
+  config:
+    database.hostname: postgres.{{ .Release.Namespace }}.svc.cluster.local
+    database.port: 5432
+    database.user: ${secrets:{{ $secret }}:username}
+    database.password: ${secrets:{{ $secret }}:password}
+    database.dbname: ${secrets:{{ $secret }}:database}
+
+    plugin.name: pgoutput
+    publication.name: {{ $d.publicationName }}
+    publication.autocreate.mode: disabled
+    slot.name: {{ $d.slotName }}
+    table.include.list: public.telemetry
+    # Stream only new rows; the demo doesn't need historical rows replayed.
+    snapshot.mode: no_data
+    # Sleep between WAL reads when idle; bounds the commit -> capture gap in traces.
+    poll.interval.ms: {{ $d.pollIntervalMs }}
+
+    # Topic = <prefix>.<schema>.<table>  ->  iot.public.telemetry
+    topic.prefix: {{ $d.topicPrefix }}
+
+    # Order matters: the tracing SMT reads tracingspancontext from the Debezium
+    # envelope's `after` struct, so it runs BEFORE the envelope is unwrapped.
+    transforms: tracing,unwrap
+
+    # Continues the trace from the context the ingest consumer stored in the row:
+    # it creates a "db-log-write" span (parented by the ingest consumer's span, starting
+    # at the source commit time) and a "debezium-read" child (starting when the connector
+    # captured the change). It injects db-log-write's context into the record headers, so
+    # the cdc-consumer is a sibling of debezium-read, not its child.
+    transforms.tracing.type: io.debezium.transforms.tracing.ActivateTracingSpan
+    transforms.tracing.tracing.span.context.field: tracingspancontext
+    transforms.tracing.tracing.operation.name: debezium-read
+    transforms.tracing.tracing.with.context.field.only: true
+
+    transforms.unwrap.type: io.debezium.transforms.ExtractNewRecordState
+    transforms.unwrap.add.fields: op,source.ts_ms
+    transforms.unwrap.drop.tombstones: true
+
+    # jsonb arrives as a JSON string; keep the value schemaless.
+    key.converter: org.apache.kafka.connect.json.JsonConverter
+    key.converter.schemas.enable: false
+    value.converter: org.apache.kafka.connect.json.JsonConverter
+    value.converter.schemas.enable: false
+
+    # Fallback in case the topic Job didn't create the CDC topic.
+    topic.creation.default.replication.factor: {{ .Values.kafka.replicationFactor }}
+    topic.creation.default.partitions: {{ .Values.kafka.partitions }}

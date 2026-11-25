@@ -1,0 +1,115 @@
+# Set by `make deploy` from Terraform outputs.
+image:
+  repositoryPrefix: ""        # <account>.dkr.ecr.<region>.amazonaws.com/<name>
+  tag: latest
+  pullPolicy: Always
+
+# Objects created by Terraform (infra/terraform/k8s-bootstrap.tf)
+platform:
+  configMap: platform-config      # AWS_REGION, IOT_ENDPOINT, KAFKA_BOOTSTRAP_SERVERS, RAW_TOPIC, CLUSTER_NAME
+  newRelicSecret: newrelic-license
+  mskSecret: msk-scram
+  postgresSecret: postgres-credentials
+  iotCertSecret: iot-device-cert
+
+kafka:
+  # Kafka Connect's CR needs these as literals (set by `make deploy`).
+  bootstrapServers: ""
+  username: iotdemo
+  rawTopic: iot.telemetry.raw
+  cdcTopic: iot.public.telemetry
+  partitions: 3
+  replicationFactor: 2
+
+newRelic:
+  labels: "demo:iot-distributed-tracing;env:demo"
+  logLevel: info              # the agent's own log, not the app's
+
+# App logs of the three .NET services (Microsoft.Extensions.Logging level names).
+logging:
+  level: Information          # minimum level written to stdout
+  # Level of the one-line-per-message logs (Published / Ingested / CDC). Set to Debug to
+  # hide them; they show again only if `level` is also Debug.
+  perMessageLevel: Information
+
+deviceSimulator:
+  enabled: true
+  appName: iot-device-simulator
+  replicas: 1
+  deviceCount: 5
+  publishIntervalMs: 5000
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 256Mi }
+
+ingestConsumer:
+  enabled: true
+  appName: iot-ingest-consumer
+  replicas: 1
+  groupId: iot-ingest-consumer
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 256Mi }
+
+# Demo scenarios. Toggled live with `make scenario-lag-on` / `scenario-lag-off`
+# (patches the scenario-control ConfigMap; no pod restart).
+scenarios:
+  # Per-message delay in ingest-consumer, in ms. 0 = off.
+  ingestDelayMs: 0
+
+cdcConsumer:
+  enabled: true
+  appName: iot-cdc-consumer
+  replicas: 1
+  groupId: iot-cdc-consumer
+  alertTemperatureC: 30
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 256Mi }
+
+# Read-only user for the New Relic PostgreSQL collector (make otel-postgres).
+postgresMonitoring:
+  enabled: true
+  username: newrelic
+  secret: postgres-monitor
+
+postgres:
+  image: postgres:17
+  storage: 10Gi
+  storageClass: gp3
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }
+
+kafkaConnect:
+  name: debezium
+  # Must match the Kafka version in docker/kafka-connect/Dockerfile's STRIMZI_IMAGE.
+  version: 4.1.0
+  replicas: 1
+  resources:
+    requests: { cpu: 250m, memory: 1Gi }
+    limits: { memory: 1536Mi }
+  otel:
+    serviceName: debezium-connect
+    endpoint: https://otlp.nr-data.net:4318   # NR US. EU: https://otlp.eu01.nr-data.net:4318
+    # Keep false: the javaagent's Kafka producer instrumentation would start a new
+    # producer span from an empty context and could overwrite the traceparent header
+    # that Debezium's ActivateTracingSpan SMT put on the record, which breaks the trace.
+    kafkaInstrumentation: false
+
+debezium:
+  connectorName: telemetry-cdc
+  topicPrefix: iot
+  slotName: debezium_telemetry
+  publicationName: dbz_publication
+  # How long the connector sleeps when the replication stream has nothing new.
+  # Shows up as the uninstrumented gap between db-log-write and debezium-read
+  # (0 to this value). Debezium's default is 500; lower = fresher CDC, more idle polling.
+  pollIntervalMs: 50
+
+# Strimzi Kafka image with the Kafka CLI, used by the topic Job and the toolbox.
+kafkaCli:
+  image: quay.io/strimzi/kafka:0.48.0-kafka-4.1.0
+
+toolbox:
+  enabled: true

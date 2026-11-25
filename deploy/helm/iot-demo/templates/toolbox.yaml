@@ -1,0 +1,35 @@
+{{- if .Values.toolbox.enabled }}
+# Kafka CLI pod with SCRAM client config, used by `make peek-raw` / `make peek-cdc`.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kafka-toolbox
+  labels:
+    {{- include "iot-demo.labels" . | nindent 4 }}
+    app.kubernetes.io/name: kafka-toolbox
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kafka-toolbox
+  template:
+    metadata:
+      labels:
+        {{- include "iot-demo.labels" . | nindent 8 }}
+        app.kubernetes.io/name: kafka-toolbox
+    spec:
+      containers:
+        - name: toolbox
+          image: {{ .Values.kafkaCli.image }}
+          env:
+            {{- include "iot-demo.kafkaEnv" . | nindent 12 }}
+          command: ["/bin/bash", "-ec"]
+          args:
+            - |
+              {{- include "iot-demo.kafkaCliSetup" . | nindent 14 }}
+              echo "client config written to /tmp/client.properties"
+              exec sleep infinity
+          resources:
+            requests: { cpu: 10m, memory: 128Mi }
+            limits: { memory: 512Mi }
+{{- end }}

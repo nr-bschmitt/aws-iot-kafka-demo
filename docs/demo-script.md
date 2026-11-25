@@ -1,0 +1,91 @@
+# Demo script
+
+## 0. Before the audience arrives
+- `make up` (first time ~30–40 min). Then `make status`: every pod should be `Running`,
+  and the KafkaConnect and KafkaConnector should show `READY=True`.
+- Let it run for 5+ minutes so New Relic has data.
+
+## 1. Show the plumbing (2 min)
+```bash
+make logs-device      # "Published sensor-003 ... trace.id=4bf9..."
+make peek-raw         # Kafka headers set by the IoT Core rule: traceparent / tracestate / newrelic
+make psql             # tracingspancontext column: "traceparent=00-4bf9...-...-01 tracestate=..."
+make peek-cdc         # Debezium event headers: traceparent with the SAME trace id
+make logs-cdc         # "CDC c telemetry.id=... e2e=850ms ... trace.id=4bf9..."
+```
+Copy a `trace.id` from the device log and show that it appears at every stage.
+Each line ends with `NR-LINKING|<entity guid>|<host>|<trace.id>|<span.id>|<app name>|`.
+New Relic parses that token into attributes, which is what links the line to the entity and trace.
+
+## 2. New Relic: one trace, four services (5 min)
+1. **APM & Services → iot-device-simulator → Distributed tracing.** Open a recent
+   `IoT/PublishTelemetry` trace.
+2. Walk the waterfall: device → (gap = IoT Core + MSK) → ingest consumer → Postgres
+   INSERT → debezium-connect `db-log-write` / `debezium-read` → cdc-consumer.
+3. Click the Postgres datastore span. It shows the SQL, the duration and the database instance.
+4. Click a cdc-consumer span → **Logs** tab. These are logs in context from Fluent Bit plus agent decoration.
+5. **Service map**: entity relationships are inferred from the traces.
+
+## 3. NRQL to have ready
+
+All four services in each trace:
+```sql
+FROM Span SELECT uniqueCount(entity.name) AS services, uniques(entity.name)
+FACET trace.id SINCE 15 minutes ago LIMIT 20
+```
+
+Hop-by-hop latency (custom attributes on the consumer transactions):
+```sql
+FROM Transaction SELECT average(iot.core.latency.ms), average(msk.delivery.latency.ms)
+WHERE appName = 'iot-ingest-consumer' SINCE 30 minutes ago TIMESERIES
+```
+```sql
+FROM Transaction SELECT average(e2e.latency.ms), percentile(e2e.latency.ms, 95),
+       average(debezium.capture.latency.ms), average(cdc.latency.ms)
+WHERE appName = 'iot-cdc-consumer' SINCE 30 minutes ago TIMESERIES
+```
+
+Business events joined to traces:
+```sql
+FROM IotTelemetryProcessed SELECT count(*), filter(count(*), WHERE alert IS TRUE) AS alerts
+FACET deviceId SINCE 1 hour ago
+```
+
+## 4. "What if it breaks?" (optional)
+- `kubectl -n iot-demo scale deploy/cdc-consumer --replicas=0` → traces stop at
+  `debezium-read`, and lag builds up. Scale back up and watch it catch up.
+- `helm upgrade ... --set kafkaConnect.otel.kafkaInstrumentation=true` → compare
+  trace continuity on the Debezium hop.
+
+## 5. Scenario: slow ingest consumer (lag slows the trace)
+
+Shows consumer lag building on `iot.telemetry.raw` and the same backlog stretching
+traces. Nothing is wrong with the code path; the consumer is just too slow for the
+input rate.
+
+1. Baseline: open the MSK dashboard. Lag is ~0 and `msk.delivery.latency.ms` is low.
+2. `make scenario-lag-on` (default `DELAY=1500` ms per message; the simulator sends
+   ~1 msg/s, so the consumer drains ~0.67 msg/s). The ConfigMap change reaches the
+   pod in up to ~60 s; `make scenario-status` shows when it has. For a faster
+   build-up, add devices: `helm upgrade --reuse-values --set deviceSimulator.deviceCount=10`
+   (2 msg/s, so lag grows ~1.3 msg/s).
+3. After 1-3 min: lag for group `iot-ingest-consumer` climbs and
+   `msk.delivery.latency.ms` rises with it.
+4. Open a recent trace. The `SimulatedSlowProcessing` span is the per-message delay,
+   but the bigger effect is the widening gap between `PublishToIotCoreAsync` and
+   `Kafka/IngestTelemetry`: the message sat in the topic behind the backlog. The CDC
+   hops stay fast, yet `e2e.latency.ms` grows because it counts from the device timestamp.
+5. `make scenario-lag-off`. Lag drains and latencies fall back.
+
+```sql
+FROM Transaction SELECT average(msk.delivery.latency.ms), average(scenario.ingest.delay.ms)
+WHERE appName = 'iot-ingest-consumer' SINCE 30 minutes ago TIMESERIES
+```
+```sql
+FROM Transaction SELECT average(e2e.latency.ms) WHERE appName = 'iot-cdc-consumer'
+SINCE 30 minutes ago TIMESERIES
+```
+```sql
+FROM Span SELECT max(timestamp) - min(timestamp) AS 'trace span ms' WHERE entity.name = 'iot-ingest-consumer'
+OR entity.name = 'iot-device-simulator' FACET trace.id SINCE 30 minutes ago LIMIT 20
+```

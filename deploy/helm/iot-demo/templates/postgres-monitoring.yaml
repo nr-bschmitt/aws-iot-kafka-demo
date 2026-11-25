@@ -1,0 +1,85 @@
+{{- if .Values.postgresMonitoring.enabled }}
+{{- $name := .Values.postgresMonitoring.secret }}
+{{- $existing := lookup "v1" "Secret" .Release.Namespace $name }}
+# Credentials for the read-only monitoring user. The password is generated on first install
+# and kept on upgrades. The collector (make otel-postgres) reads it from this Secret.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "iot-demo.labels" . | nindent 4 }}
+data:
+  username: {{ .Values.postgresMonitoring.username | b64enc }}
+  password: {{ if $existing }}{{ index $existing.data "password" }}{{ else }}{{ randAlphaNum 24 | b64enc }}{{ end }}
+---
+# Creates (or updates) the monitoring user and grants from New Relic's PostgreSQL guide.
+# A hook, not an init script, because init scripts only run on an empty data directory.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: postgres-monitoring-setup
+  labels:
+    {{- include "iot-demo.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 6
+  ttlSecondsAfterFinished: 300
+  template:
+    metadata:
+      labels:
+        {{- include "iot-demo.labels" . | nindent 8 }}
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: psql
+          image: {{ .Values.postgres.image }}
+          env:
+            - name: PGHOST
+              value: postgres
+            - name: PGDATABASE
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.platform.postgresSecret }}, key: database }
+            - name: PGUSER
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.platform.postgresSecret }}, key: username }
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.platform.postgresSecret }}, key: password }
+            - name: MON_USER
+              valueFrom:
+                secretKeyRef: { name: {{ $name }}, key: username }
+            - name: MON_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ $name }}, key: password }
+          command: ["bash", "-ec"]
+          args:
+            - |
+              until pg_isready -q; do sleep 2; done
+              # Roles are cluster-wide.
+              psql -v ON_ERROR_STOP=1 -v mon_user="$MON_USER" -v mon_pw="$MON_PASSWORD" <<'SQL'
+              SELECT format('CREATE ROLE %I WITH LOGIN', :'mon_user')
+                WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'mon_user') \gexec
+              SELECT format('ALTER ROLE %I WITH LOGIN INHERIT PASSWORD %L', :'mon_user', :'mon_pw') \gexec
+              SQL
+              # Schema, grants and the extension are per database. The collector also
+              # queries the default `postgres` database for query statistics.
+              for db in "$PGDATABASE" postgres; do
+                psql -v ON_ERROR_STOP=1 -d "$db" -v mon_user="$MON_USER" <<'SQL'
+                CREATE SCHEMA IF NOT EXISTS otel;
+                SELECT format('GRANT USAGE ON SCHEMA otel TO %I', :'mon_user') \gexec
+                SELECT format('GRANT USAGE ON SCHEMA public TO %I', :'mon_user') \gexec
+                SELECT format('GRANT SELECT ON ALL TABLES IN SCHEMA public TO %I', :'mon_user') \gexec
+                SELECT format('GRANT pg_monitor TO %I', :'mon_user') \gexec
+                CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+              SQL
+              done
+              # The collector gets query plans with EXPLAIN, and Postgres checks table
+              # privileges even without ANALYZE. Explaining the ingest-consumer's INSERT
+              # therefore needs INSERT, so this user is no longer strictly read-only.
+              psql -v ON_ERROR_STOP=1 -v mon_user="$MON_USER" <<'SQL'
+              SELECT format('GRANT INSERT ON public.telemetry TO %I', :'mon_user') \gexec
+              SQL
+{{- end }}

@@ -1,0 +1,233 @@
+{
+  "name": "MSK Kafka - IoT demo",
+  "description": "Consumer lag, throughput and replication health from the OpenTelemetry kafka_metrics receiver (make otel-kafka).",
+  "permissions": "PUBLIC_READ_WRITE",
+  "pages": [
+    {
+      "name": "Kafka",
+      "description": null,
+      "widgets": [
+        {
+          "title": "Consumer lag (total) per group / topic",
+          "layout": {
+            "column": 1,
+            "row": 1,
+            "width": 6,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.line"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  1234567
+                ],
+                "query": "FROM Metric SELECT latest(kafka.consumer_group.lag_sum) WHERE kafka.cluster.name = 'nr-iot-dt-demo' FACET group, topic TIMESERIES"
+              }
+            ]
+          }
+        },
+        {
+          "title": "Consumer group members",
+          "layout": {
+            "column": 7,
+            "row": 1,
+            "width": 3,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.line"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  1234567
+                ],
+                "query": "FROM Metric SELECT latest(kafka.consumer_group.members) WHERE kafka.cluster.name = 'nr-iot-dt-demo' FACET group TIMESERIES"
+              }
+            ]
+          }
+        },
+        {
+          "title": "Brokers",
+          "layout": {
+            "column": 10,
+            "row": 1,
+            "width": 3,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.billboard"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  1234567
+                ],
+                "query": "FROM Metric SELECT latest(kafka.brokers) AS 'Brokers' WHERE kafka.cluster.name = 'nr-iot-dt-demo'"
+              }
+            ]
+          }
+        },
+        {
+          "title": "Messages produced per second (per partition)",
+          "layout": {
+            "column": 1,
+            "row": 4,
+            "width": 6,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.line"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  1234567
+                ],
+                "query": "FROM Metric SELECT derivative(kafka.partition.current_offset, 1 second) WHERE kafka.cluster.name = 'nr-iot-dt-demo' FACET topic, partition TIMESERIES"
+              }
+            ]
+          }
+        },
+        {
+          "title": "Messages consumed per second (per group / topic)",
+          "layout": {
+            "column": 7,
+            "row": 4,
+            "width": 6,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.line"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  1234567
+                ],
+                "query": "FROM Metric SELECT derivative(kafka.consumer_group.offset_sum, 1 second) WHERE kafka.cluster.name = 'nr-iot-dt-demo' FACET group, topic TIMESERIES"
+              }
+            ]
+          }
+        },
+        {
+          "title": "In-sync replicas per topic (expect partitions x replication factor)",
+          "layout": {
+            "column": 1,
+            "row": 7,
+            "width": 6,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.line"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  1234567
+                ],
+                "query": "FROM Metric SELECT latest(kafka.partition.replicas_in_sync.total) WHERE kafka.cluster.name = 'nr-iot-dt-demo' FACET topic TIMESERIES"
+              }
+            ]
+          }
+        },
+        {
+          "title": "Topic configuration",
+          "layout": {
+            "column": 7,
+            "row": 7,
+            "width": 6,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.table"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  1234567
+                ],
+                "query": "FROM Metric SELECT latest(kafka.topic.partitions) AS 'Partitions', latest(kafka.topic.replication_factor) AS 'Replication factor', latest(kafka.topic.min_insync_replicas) AS 'Min ISR' WHERE kafka.cluster.name = 'nr-iot-dt-demo' FACET topic"
+              }
+            ]
+          }
+        },
+        {
+          "title": "Ingest: IoT Core to consumer delay (msk.delivery.latency.ms)",
+          "layout": {
+            "column": 1,
+            "row": 10,
+            "width": 6,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.line"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  1234567
+                ],
+                "query": "FROM Transaction SELECT average(msk.delivery.latency.ms), percentile(msk.delivery.latency.ms, 95) WHERE appName = 'iot-ingest-consumer' TIMESERIES"
+              }
+            ]
+          }
+        },
+        {
+          "title": "End-to-end latency, device to CDC consumer (e2e.latency.ms)",
+          "layout": {
+            "column": 7,
+            "row": 10,
+            "width": 6,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.line"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  1234567
+                ],
+                "query": "FROM Transaction SELECT average(e2e.latency.ms), percentile(e2e.latency.ms, 95) WHERE appName = 'iot-cdc-consumer' TIMESERIES"
+              }
+            ]
+          }
+        },
+        {
+          "title": "Scenario: injected ingest delay (ms/message)",
+          "layout": {
+            "column": 1,
+            "row": 13,
+            "width": 6,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.area"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  1234567
+                ],
+                "query": "FROM Transaction SELECT average(scenario.ingest.delay.ms) WHERE appName = 'iot-ingest-consumer' TIMESERIES"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
