@@ -1,4 +1,4 @@
-# New Relic distributed tracing: IoT → AWS IoT Core → MSK → .NET → Postgres → Debezium → .NET
+# New Relic distributed tracing across IoT Core, MSK, Debezium and OpenSearch (.NET on EKS)
 
 This demo shows one New Relic distributed trace that starts on a (simulated) IoT
 device and survives two hops that APM agents can't see by themselves: the
@@ -84,7 +84,9 @@ same trace and is a sibling of `Kafka/ProcessTelemetryChange` under `db-log-writ
 OpenSearch emits no spans, so the `IndexDocument` span is the only trace of the call.
 
 - **Browse the data:** `make opensearch-ui` port-forwards OpenSearch Dashboards to
-  http://localhost:5601 (create an index pattern for `iot-telemetry`, then use Discover).
+  http://localhost:5601. The `iot-telemetry` index pattern (time field `@timestamp`) is created
+  and set as default by the `opensearch-dashboards-setup` hook Job on each deploy, so Discover
+  works straight away. Widen the time range if it looks empty.
   `make opensearch-peek` prints the document count and the 3 newest documents.
 - **Link to the trace:** each document has a `trace_id` field.
 - **Demo only:** the security plugin is off (no TLS, no auth), and the single node has no
@@ -266,7 +268,7 @@ OpenSearch and Dashboards add about 1Gi of memory requests. If a pod stays `Pend
   explain it.
 - **Postgres is not a service in the trace.** The INSERT is a datastore span owned by
   `iot-ingest-consumer`, and Debezium is its sibling, not its child. See
-  [docs/diagrams.html](docs/diagrams.html).
+  [docs/architecture.md](docs/architecture.md).
 - **Topics are not entities.** Kafka topics don't appear on the entity map because nothing
   emits produce or consume spans.
 - **OpenSearch** is a single node with no replicas and a short refresh delay before a new

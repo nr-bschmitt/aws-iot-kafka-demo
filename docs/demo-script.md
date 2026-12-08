@@ -34,7 +34,7 @@ New Relic parses that token into attributes, which is what links the line to the
 
 ## 3. NRQL to have ready
 
-All four services in each trace:
+All five services in each trace (device, ingest, Debezium, cdc, indexer):
 ```sql
 FROM Span SELECT uniqueCount(entity.name) AS services, uniques(entity.name)
 FACET trace.id SINCE 15 minutes ago LIMIT 20
@@ -101,10 +101,28 @@ OR entity.name = 'iot-device-simulator' FACET trace.id SINCE 30 minutes ago LIMI
 ```
 
 ## 6. Browse the data in OpenSearch
-1. `make opensearch-ui`, open http://localhost:5601, create an index pattern for
-   `iot-telemetry` (time field `@timestamp`), then open Discover.
+1. `make opensearch-ui`, open http://localhost:5601, then open Discover. The `iot-telemetry`
+   index pattern (time field `@timestamp`) is created by a hook Job on deploy. Widen the
+   time range if it looks empty.
 2. Pick a document and copy its `trace_id`. Find the trace in New Relic by that id; the
    `IndexDocument` span is the OpenSearch call.
 3. Quick check without the UI: `make opensearch-peek`.
 4. The indexer's consumer group `iot-opensearch-indexer` shows up on the lag panels alongside
    `iot-cdc-consumer`. Two groups read one topic and each tracks its own offsets.
+
+## 7. Postgres: which service drives which query
+Needs `make otel-postgres` (part of `make up`). Let it run a few minutes first.
+1. In the Postgres datastore span from section 2, look at the SQL. It starts with
+   `/*nr_service_guid="..."*/`. The .NET agent adds that comment (SQL metadata comments), and
+   it is the APM entity GUID of `iot-ingest-consumer`.
+2. **All Capabilities → Databases → PostgreSQL instance.** Open the demo instance.
+   Show top queries and query samples. The `INSERT INTO public.telemetry` entry links back to
+   `iot-ingest-consumer` because the collector reads the same comment.
+3. Open a query plan for the INSERT. The `newrelic` monitoring user needs `INSERT` on
+   `public.telemetry` for this, otherwise the collector logs `permission denied`.
+
+```sql
+FROM Log SELECT count(*) WHERE db.system.name = 'postgresql' FACET event.name SINCE 30 minutes ago
+```
+Attribute names are unchecked against live data. If a query returns nothing, run
+`SELECT *` on one event and use the real names.

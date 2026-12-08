@@ -55,14 +55,37 @@ flowchart TD
 ```
 
 Browse the indexed data with `make opensearch-ui` (OpenSearch Dashboards on
-`localhost:5601`, create an index pattern for `iot-telemetry`) or `make opensearch-peek`
-(count and newest documents). Each document carries a `trace_id` field that matches the
-trace in New Relic.
+`localhost:5601`; a hook Job creates the `iot-telemetry` index pattern on deploy) or
+`make opensearch-peek` (count and newest documents). Each document carries a `trace_id`
+field that matches the trace in New Relic.
+
+## Topics and transactions
+
+| Topic | Written by | Read by (consumer group) |
+|-------|-----------|--------------------------|
+| `iot.telemetry.raw` | IoT Core rule (Kafka action) | `iot-ingest-consumer` |
+| `iot.public.telemetry` | Debezium | `iot-cdc-consumer`, `iot-opensearch-indexer` |
+| `debezium-connect-offsets`, `-configs`, `-status` | Kafka Connect worker | Kafka Connect |
+
+| Service (APM app / OTel service) | Transaction | Notable span |
+|----------------------------------|-------------|--------------|
+| `iot-device-simulator` | `IoT/PublishTelemetry` | `PublishToIotCoreAsync` |
+| `iot-ingest-consumer` | `Kafka/IngestTelemetry` | `PersistTelemetry` |
+| `debezium-connect` | none (OTel) | `db-log-write`, `debezium-read` |
+| `iot-cdc-consumer` | `Kafka/ProcessTelemetryChange` | `EvaluateAlertRules` |
+| `iot-opensearch-indexer` | `Kafka/IndexTelemetry` | `IndexDocument` |
+
+- No .NET transaction produces to Kafka. IoT Core and Debezium write the two data topics,
+  so the trace travels in record headers, not in a producing span.
+- The topic Job creates the two data topics (MSK has `auto.create.topics.enable=false`).
+  Connect creates its own three internal topics.
+- Transaction names are the `SetTransactionName` values in `SimulatorWorker`, `IngestWorker`,
+  `CdcWorker` and `IndexWorker`.
 
 Monitoring paths besides the APM agents:
 
 - **kafka-monitoring** ([values-otel-kafka.yaml](../deploy/helm/values-otel-kafka.yaml), `make otel-kafka`) connects to the brokers over SASL/SCRAM and reports topic, offset and consumer-lag metrics.
-- **postgres-monitoring** ([values-otel-postgres.yaml](../deploy/helm/values-otel-postgres.yaml), `make otel-postgres`) logs in as the `newrelic` user and reports metrics, query samples and plans for Database 360.
+- **postgres-monitoring** ([values-otel-postgres.yaml](../deploy/helm/values-otel-postgres.yaml), `make otel-postgres`) logs in as the `newrelic` user and reports metrics, query samples and plans for Database 360. The ingest-consumer's agent prepends `/*nr_service_guid="..."*/` to its SQL (`NEW_RELIC_TRANSACTION_TRACER_SQL_METADATA_COMMENTS_ENABLED`), and the collector reads that comment to link each query to the APM service.
 - **AWS Metric Streams** ([metric-streams.tf](../infra/terraform/metric-streams.tf), `make infra-up`) streams CloudWatch's `AWS/Kafka` (cluster and broker) and `AWS/IoT` metrics through Firehose. The AWS account is linked in PUSH mode, so New Relic creates MSK and IoT entities.
 
 ## How trace context crosses each hop
