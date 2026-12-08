@@ -67,6 +67,33 @@ cdcConsumer:
     requests: { cpu: 50m, memory: 128Mi }
     limits: { memory: 256Mi }
 
+# Reads iot.public.telemetry (own consumer group) and indexes each row into OpenSearch.
+opensearchIndexer:
+  enabled: true
+  appName: iot-opensearch-indexer
+  replicas: 1
+  groupId: iot-opensearch-indexer
+  index: iot-telemetry
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 256Mi }
+
+# Single-node OpenSearch with the security plugin off (demo only, in-cluster, no auth).
+# Dashboards is the UI for browsing the data: `make opensearch-ui`.
+opensearch:
+  enabled: true
+  image: opensearchproject/opensearch:2.19.1
+  dashboardsImage: opensearchproject/opensearch-dashboards:2.19.1
+  javaOpts: "-Xms384m -Xmx384m"
+  storage: 10Gi
+  storageClass: gp3
+  resources:
+    requests: { cpu: 200m, memory: 640Mi }
+    limits: { memory: 896Mi }
+  dashboardsResources:
+    requests: { cpu: 100m, memory: 384Mi }
+    limits: { memory: 768Mi }
+
 # Read-only user for the New Relic PostgreSQL collector (make otel-postgres).
 postgresMonitoring:
   enabled: true

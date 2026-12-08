@@ -1,5 +1,5 @@
 locals {
-  images = ["device-simulator", "ingest-consumer", "cdc-consumer", "kafka-connect"]
+  images = ["device-simulator", "ingest-consumer", "cdc-consumer", "opensearch-indexer", "kafka-connect"]
 }
 
 resource "aws_ecr_repository" "this" {

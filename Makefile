@@ -7,6 +7,13 @@
 #   make status / make peek-raw / make peek-cdc / make psql
 #   make down                          # tear everything down
 
+# Load .env if present and export it to recipes. Use plain KEY=value lines
+# (no quotes, no `export` prefix): make keeps quotes as part of the value.
+ifneq (,$(wildcard .env))
+include .env
+export
+endif
+
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
 
@@ -31,10 +38,10 @@ MSK_USER       = $(call tf_out,msk_username)
 comma := ,
 BOOTSTRAP_ESC   = $(subst $(comma),\$(comma),$(BOOTSTRAP))
 
-DOTNET_SERVICES := device-simulator:DeviceSimulator ingest-consumer:IngestConsumer cdc-consumer:CdcConsumer
+DOTNET_SERVICES := device-simulator:DeviceSimulator ingest-consumer:IngestConsumer cdc-consumer:CdcConsumer opensearch-indexer:OpenSearchIndexer
 
 .PHONY: otel-postgres otel-kafka help up infra-up kubeconfig login build push operators deploy test status logs-device logs-ingest \
-        logs-cdc logs-connect connector-status peek-raw peek-cdc psql iot-errors restart down check-license \
+        logs-cdc logs-indexer logs-connect connector-status peek-raw peek-cdc psql opensearch-ui opensearch-peek iot-errors restart down check-license \
         check-nr-api metric-stream-status scenario-lag-on scenario-lag-off scenario-status
 
 help: ## Show targets
@@ -71,7 +78,7 @@ build: ## Build all images (linux/amd64)
 	docker build --platform $(PLATFORM) -t $(REPO_PREFIX)/kafka-connect:$(TAG) docker/kafka-connect
 
 push: ## Push all images to ECR
-	for name in device-simulator ingest-consumer cdc-consumer kafka-connect; do \
+	for name in device-simulator ingest-consumer cdc-consumer opensearch-indexer kafka-connect; do \
 	  docker push $(REPO_PREFIX)/$$name:$(TAG); \
 	done
 
@@ -108,7 +115,7 @@ otel-postgres: ## OTel collector: PostgreSQL metrics, query samples and plans to
 	  --namespace $(NAMESPACE) -f deploy/helm/values-otel-postgres.yaml
 
 restart: ## Restart the .NET workloads (e.g. after pushing the same tag)
-	kubectl -n $(NAMESPACE) rollout restart deploy/device-simulator deploy/ingest-consumer deploy/cdc-consumer
+	kubectl -n $(NAMESPACE) rollout restart deploy/device-simulator deploy/ingest-consumer deploy/cdc-consumer deploy/opensearch-indexer
 
 DELAY ?= 1500
 
@@ -139,6 +146,8 @@ logs-ingest: ## Tail ingest consumer logs
 	kubectl -n $(NAMESPACE) logs -f deploy/ingest-consumer
 logs-cdc: ## Tail CDC consumer logs
 	kubectl -n $(NAMESPACE) logs -f deploy/cdc-consumer
+logs-indexer: ## Tail OpenSearch indexer logs
+	kubectl -n $(NAMESPACE) logs -f deploy/opensearch-indexer
 logs-connect: ## Tail Kafka Connect / Debezium logs
 	kubectl -n $(NAMESPACE) logs -f -l strimzi.io/cluster=debezium,strimzi.io/kind=KafkaConnect
 
@@ -153,6 +162,14 @@ peek-cdc: ## Show 5 Debezium change events (with headers)
 	  '/opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server "$$KAFKA_BOOTSTRAP_SERVERS" \
 	   --consumer.config /tmp/client.properties --topic iot.public.telemetry --max-messages 5 \
 	   --property print.headers=true --property print.key=true'
+
+opensearch-ui: ## Open OpenSearch Dashboards at http://localhost:5601 (Ctrl-C to stop)
+	@echo "Dashboards: http://localhost:5601  (Discover: create index pattern iot-telemetry*)"
+	kubectl -n $(NAMESPACE) port-forward svc/opensearch-dashboards 5601:5601
+
+opensearch-peek: ## Show doc count and the 3 newest documents in the iot-telemetry index
+	kubectl -n $(NAMESPACE) exec sts/opensearch -- sh -c \
+	  'curl -s "localhost:9200/iot-telemetry/_count?pretty"; curl -s "localhost:9200/iot-telemetry/_search?size=3&sort=@timestamp:desc&pretty"'
 
 psql: ## Show the latest rows and their stored trace context
 	kubectl -n $(NAMESPACE) exec postgres-0 -- bash -c \
@@ -175,6 +192,7 @@ down: check-nr-api ## Uninstall everything and terraform destroy (NR API key nee
 	if [ -n "$(CLUSTER)" ]; then \
 	  aws eks update-kubeconfig --region $(REGION) --name $(CLUSTER) --alias $(CLUSTER); \
 	  helm uninstall $(RELEASE) -n $(NAMESPACE) --kube-context $(CLUSTER) --wait || true; \
+	  kubectl --context $(CLUSTER) -n $(NAMESPACE) delete pvc --all --wait=true --timeout=300s || true; \
 	  helm uninstall newrelic-bundle -n newrelic --kube-context $(CLUSTER) --wait || true; \
 	  helm uninstall strimzi -n strimzi --kube-context $(CLUSTER) --wait || true; \
 	else \

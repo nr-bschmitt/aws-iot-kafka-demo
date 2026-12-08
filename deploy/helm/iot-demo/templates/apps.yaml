@@ -146,3 +146,42 @@ spec:
           resources:
             {{- toYaml $v.resources | nindent 12 }}
 {{- end }}
+{{- if .Values.opensearchIndexer.enabled }}
+{{- $v := .Values.opensearchIndexer }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: opensearch-indexer
+  labels:
+    {{- include "iot-demo.labels" . | nindent 4 }}
+    app.kubernetes.io/name: opensearch-indexer
+spec:
+  replicas: {{ $v.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: opensearch-indexer
+  template:
+    metadata:
+      labels:
+        {{- include "iot-demo.labels" . | nindent 8 }}
+        app.kubernetes.io/name: opensearch-indexer
+    spec:
+      containers:
+        - name: opensearch-indexer
+          image: {{ include "iot-demo.image" (dict "root" $ "name" "opensearch-indexer") }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            {{- include "iot-demo.newrelicEnv" (dict "root" $ "appName" $v.appName) | nindent 12 }}
+            {{- include "iot-demo.kafkaEnv" . | nindent 12 }}
+            - name: CDC_TOPIC
+              value: {{ .Values.kafka.cdcTopic | quote }}
+            - name: KAFKA_GROUP_ID
+              value: {{ $v.groupId | quote }}
+            - name: OPENSEARCH_URL
+              value: http://opensearch:9200
+            - name: OPENSEARCH_INDEX
+              value: {{ $v.index | quote }}
+          resources:
+            {{- toYaml $v.resources | nindent 12 }}
+{{- end }}

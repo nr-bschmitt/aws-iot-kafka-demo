@@ -1,0 +1,128 @@
+{{- if .Values.opensearch.enabled }}
+{{- $v := .Values.opensearch }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: opensearch
+  labels:
+    {{- include "iot-demo.labels" . | nindent 4 }}
+    app.kubernetes.io/name: opensearch
+spec:
+  selector:
+    app.kubernetes.io/name: opensearch
+  ports:
+    - name: http
+      port: 9200
+      targetPort: 9200
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: opensearch
+  labels:
+    {{- include "iot-demo.labels" . | nindent 4 }}
+    app.kubernetes.io/name: opensearch
+spec:
+  serviceName: opensearch
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: opensearch
+  template:
+    metadata:
+      labels:
+        {{- include "iot-demo.labels" . | nindent 8 }}
+        app.kubernetes.io/name: opensearch
+    spec:
+      securityContext:
+        fsGroup: 1000
+      containers:
+        - name: opensearch
+          image: {{ $v.image }}
+          ports:
+            - name: http
+              containerPort: 9200
+          env:
+            - name: discovery.type
+              value: single-node
+            # Demo only: no TLS, no auth, reachable only inside the cluster.
+            - name: DISABLE_SECURITY_PLUGIN
+              value: "true"
+            - name: DISABLE_INSTALL_DEMO_CONFIG
+              value: "true"
+            - name: OPENSEARCH_JAVA_OPTS
+              value: {{ $v.javaOpts | quote }}
+          readinessProbe:
+            httpGet: { path: "/_cluster/health?local=true", port: 9200 }
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: "/_cluster/health?local=true", port: 9200 }
+            initialDelaySeconds: 90
+            periodSeconds: 20
+          resources:
+            {{- toYaml $v.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /usr/share/opensearch/data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: {{ $v.storageClass }}
+        resources:
+          requests:
+            storage: {{ $v.storage }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: opensearch-dashboards
+  labels:
+    {{- include "iot-demo.labels" . | nindent 4 }}
+    app.kubernetes.io/name: opensearch-dashboards
+spec:
+  selector:
+    app.kubernetes.io/name: opensearch-dashboards
+  ports:
+    - name: http
+      port: 5601
+      targetPort: 5601
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: opensearch-dashboards
+  labels:
+    {{- include "iot-demo.labels" . | nindent 4 }}
+    app.kubernetes.io/name: opensearch-dashboards
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: opensearch-dashboards
+  template:
+    metadata:
+      labels:
+        {{- include "iot-demo.labels" . | nindent 8 }}
+        app.kubernetes.io/name: opensearch-dashboards
+    spec:
+      containers:
+        - name: opensearch-dashboards
+          image: {{ $v.dashboardsImage }}
+          ports:
+            - name: http
+              containerPort: 5601
+          env:
+            - name: OPENSEARCH_HOSTS
+              value: '["http://opensearch:9200"]'
+            - name: DISABLE_SECURITY_DASHBOARDS_PLUGIN
+              value: "true"
+          readinessProbe:
+            httpGet: { path: /api/status, port: 5601 }
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          resources:
+            {{- toYaml $v.dashboardsResources | nindent 12 }}
+{{- end }}
