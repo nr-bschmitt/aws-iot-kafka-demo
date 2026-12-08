@@ -36,7 +36,6 @@ flowchart TD
   OSI -- "PUT _doc/id" --> OS
   OSD --> OS
 
-  SIM & ING & CDC & OSI -. "APM agent" .-> NR
   DBZ -. "OTLP" .-> NR
   NRI -.-> NR
 
