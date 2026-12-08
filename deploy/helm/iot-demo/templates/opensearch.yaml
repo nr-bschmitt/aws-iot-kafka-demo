@@ -125,4 +125,40 @@ spec:
             periodSeconds: 10
           resources:
             {{- toYaml $v.dashboardsResources | nindent 12 }}
+---
+# Creates the iot-telemetry index pattern and makes it the default, so Discover works on first
+# open. A hook so it also reruns on upgrade; the fixed id and overwrite=true make it idempotent.
+# The pattern can exist before the index does.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: opensearch-dashboards-setup
+  labels:
+    {{- include "iot-demo.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 6
+  ttlSecondsAfterFinished: 300
+  template:
+    metadata:
+      labels:
+        {{- include "iot-demo.labels" . | nindent 8 }}
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: curl
+          image: {{ $v.setupImage }}
+          command: ["sh", "-ec"]
+          args:
+            - |
+              D=http://opensearch-dashboards:5601
+              until curl -sf "$D/api/status" >/dev/null; do sleep 3; done
+              curl -sf -X POST "$D/api/saved_objects/index-pattern/iot-telemetry?overwrite=true" \
+                -H 'osd-xsrf: true' -H 'Content-Type: application/json' \
+                -d '{"attributes":{"title":"iot-telemetry","timeFieldName":"@timestamp"}}'
+              curl -sf -X POST "$D/api/opensearch-dashboards/settings" \
+                -H 'osd-xsrf: true' -H 'Content-Type: application/json' \
+                -d '{"changes":{"defaultIndex":"iot-telemetry"}}'
 {{- end }}

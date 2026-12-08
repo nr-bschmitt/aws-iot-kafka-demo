@@ -84,6 +84,7 @@ opensearch:
   enabled: true
   image: opensearchproject/opensearch:2.19.1
   dashboardsImage: opensearchproject/opensearch-dashboards:2.19.1
+  setupImage: curlimages/curl:8.11.1
   javaOpts: "-Xms384m -Xmx384m"
   storage: 10Gi
   storageClass: gp3
