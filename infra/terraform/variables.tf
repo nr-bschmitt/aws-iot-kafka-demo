@@ -70,6 +70,17 @@ variable "iot_topic_filter" {
   default     = "devices/+/telemetry"
 }
 
+variable "msk_enhanced_monitoring" {
+  description = "MSK CloudWatch metric level: DEFAULT, PER_BROKER, PER_TOPIC_PER_BROKER or PER_TOPIC_PER_PARTITION. Higher levels add per-topic and per-partition AWS/Kafka metrics, which the metric stream forwards to New Relic."
+  type        = string
+  default     = "PER_TOPIC_PER_PARTITION"
+
+  validation {
+    condition     = contains(["DEFAULT", "PER_BROKER", "PER_TOPIC_PER_BROKER", "PER_TOPIC_PER_PARTITION"], var.msk_enhanced_monitoring)
+    error_message = "msk_enhanced_monitoring must be DEFAULT, PER_BROKER, PER_TOPIC_PER_BROKER or PER_TOPIC_PER_PARTITION."
+  }
+}
+
 # --- AWS Metric Streams -> New Relic (metric-streams.tf) ----------------------
 
 variable "new_relic_account_id" {

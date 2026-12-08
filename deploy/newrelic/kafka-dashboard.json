@@ -1,6 +1,6 @@
 {
   "name": "MSK Kafka - IoT demo",
-  "description": "Consumer lag, throughput and replication health from the OpenTelemetry kafka_metrics receiver (make otel-kafka).",
+  "description": "Consumer lag, throughput and replication health from the OpenTelemetry kafka_metrics receiver (make otel-kafka). CloudWatch consumer-lag panels (bottom) come from the AWS Metric Stream.",
   "permissions": "PUBLIC_READ_WRITE",
   "pages": [
     {
@@ -223,6 +223,94 @@
                   1234567
                 ],
                 "query": "FROM Transaction SELECT average(scenario.ingest.delay.ms) WHERE appName = 'iot-ingest-consumer' TIMESERIES"
+              }
+            ]
+          }
+        },
+        {
+          "title": "CloudWatch: consumer lag (messages) per group / topic",
+          "layout": {
+            "column": 1,
+            "row": 16,
+            "width": 6,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.line"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  1234567
+                ],
+                "query": "FROM Metric SELECT max(aws.kafka.SumOffsetLag) WHERE aws.kafka.ClusterName = 'nr-iot-dt-demo' AND aws.kafka.Topic != '__amazon_msk_canary' FACET aws.kafka.ConsumerGroup, aws.kafka.Topic TIMESERIES"
+              }
+            ]
+          }
+        },
+        {
+          "title": "CloudWatch: estimated consumer lag (seconds) per group / topic",
+          "layout": {
+            "column": 7,
+            "row": 16,
+            "width": 6,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.line"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  1234567
+                ],
+                "query": "FROM Metric SELECT max(aws.kafka.EstimatedMaxTimeLag) WHERE aws.kafka.ClusterName = 'nr-iot-dt-demo' AND aws.kafka.Topic != '__amazon_msk_canary' FACET aws.kafka.ConsumerGroup, aws.kafka.Topic TIMESERIES"
+              }
+            ]
+          }
+        },
+        {
+          "title": "CloudWatch: consumer lag (messages) per partition",
+          "layout": {
+            "column": 1,
+            "row": 19,
+            "width": 12,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.line"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  1234567
+                ],
+                "query": "FROM Metric SELECT max(aws.kafka.OffsetLag) WHERE aws.kafka.ClusterName = 'nr-iot-dt-demo' AND aws.kafka.Topic != '__amazon_msk_canary' FACET aws.kafka.ConsumerGroup, aws.kafka.Topic, aws.kafka.Partition TIMESERIES"
+              }
+            ]
+          }
+        },
+        {
+          "title": "Time for an item to appear in OpenSearch (e2e.latency.ms, indexer)",
+          "layout": {
+            "column": 1,
+            "row": 22,
+            "width": 12,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.line"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  1234567
+                ],
+                "query": "FROM Transaction SELECT average(e2e.latency.ms), percentile(e2e.latency.ms, 95) WHERE appName = 'iot-opensearch-indexer' TIMESERIES"
               }
             ]
           }

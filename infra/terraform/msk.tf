@@ -51,6 +51,7 @@ resource "aws_msk_cluster" "this" {
   cluster_name           = var.name
   kafka_version          = var.kafka_version
   number_of_broker_nodes = length(local.azs)
+  enhanced_monitoring    = var.msk_enhanced_monitoring
 
   broker_node_group_info {
     instance_type   = var.msk_instance_type
