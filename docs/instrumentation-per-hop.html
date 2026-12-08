@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Instrumentation per hop</title>
+<style>
+ body{margin:0;padding:24px;background:#eef2f7;font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;color:#0f172a}
+ main{max-width:1160px;margin:0 auto;background:#fff;border-radius:12px;padding:16px;box-shadow:0 1px 4px rgba(0,0,0,.12)}
+ svg{width:100%;height:auto;display:block}
+ p{font-size:14px;color:#475569;margin:12px 4px 0}
+</style></head><body><main>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 1020" width="1120" height="1020" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<title>Instrumentation and trace context per hop</title>
+<desc>Each hop of the IoT to Kafka to Postgres to Debezium to OpenSearch pipeline, which instrumentation produces its spans, and how trace context travels to the next hop.</desc>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#475569"/></marker></defs>
+<rect width="1120" height="1020" fill="#fff"/>
+<text x="40" y="44" font-size="24" font-weight="700" fill="#0f172a">Instrumentation per hop</text>
+<text x="40" y="68" font-size="14" fill="#475569">Who creates the spans at each step, and what carries trace context to the next one.</text>
+<g font-size="12" font-weight="700" fill="#475569" letter-spacing="0.5"><text x="40" y="108">COMPONENT</text><text x="330" y="108">INSTRUMENTATION</text><text x="740" y="108">CONTEXT TO NEXT HOP</text></g>
+<rect x="30" y="120" width="270" height="74" rx="8" fill="#f8fafc" stroke="#cbd5e1"/>
+<text x="46" y="152" font-size="15" font-weight="700" fill="#0f172a">iot-device-simulator</text>
+<text x="46" y="172" font-size="11" fill="#475569">.NET 10, EKS</text>
+<rect x="320" y="120" width="400" height="74" rx="8" fill="#ccfbf1" stroke="#0f766e" stroke-width="2"/>
+<text x="336" y="144" font-size="14" font-weight="700" fill="#134e4a">New Relic .NET agent</text>
+<text x="336" y="162" font-size="12" fill="#134e4a">Root transaction IoT/PublishTelemetry</text>
+<text x="336" y="180" font-size="12" fill="#134e4a">Manual: InsertDistributedTraceHeaders</text>
+<rect x="740" y="120" width="350" height="74" rx="8" fill="#fff" stroke="#cbd5e1" stroke-dasharray="5 4"/>
+<text x="756" y="150" font-size="12" fill="#334155">MQTT 5 user properties</text>
+<text x="756" y="168" font-size="12" fill="#334155">plus nrTrace object in the JSON payload</text>
+<line x1="300" y1="157" x2="318" y2="157" stroke="#94a3b8" stroke-width="1.5"/>
+<line x1="165" y1="195" x2="165" y2="203" stroke="#475569" stroke-width="2" marker-end="url(#a)"/>
+<rect x="30" y="204" width="270" height="74" rx="8" fill="#f8fafc" stroke="#cbd5e1"/>
+<text x="46" y="236" font-size="15" font-weight="700" fill="#0f172a">AWS IoT Core</text>
+<text x="46" y="256" font-size="11" fill="#475569">topic rule, Kafka action</text>
+<rect x="320" y="204" width="400" height="74" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-width="2"/>
+<text x="336" y="228" font-size="14" font-weight="700" fill="#334155">No instrumentation, no spans</text>
+<text x="336" y="246" font-size="12" fill="#334155">Gap shows up as iot.core.latency.ms</text>
+<rect x="740" y="204" width="350" height="74" rx="8" fill="#fff" stroke="#cbd5e1" stroke-dasharray="5 4"/>
+<text x="756" y="234" font-size="12" fill="#334155">Rule templates copy nrTrace to Kafka headers:</text>
+<text x="756" y="252" font-size="12" fill="#334155">newrelic, traceparent, tracestate</text>
+<line x1="300" y1="241" x2="318" y2="241" stroke="#94a3b8" stroke-width="1.5"/>
+<line x1="165" y1="279" x2="165" y2="287" stroke="#475569" stroke-width="2" marker-end="url(#a)"/>
+<rect x="30" y="288" width="270" height="74" rx="8" fill="#f8fafc" stroke="#cbd5e1"/>
+<text x="46" y="320" font-size="15" font-weight="700" fill="#0f172a">MSK iot.telemetry.raw</text>
+<text x="46" y="340" font-size="11" fill="#475569">managed Kafka</text>
+<rect x="320" y="288" width="400" height="74" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-width="2"/>
+<text x="336" y="312" font-size="14" font-weight="700" fill="#334155">No spans, headers pass through unchanged</text>
+<text x="336" y="330" font-size="12" fill="#334155">Queue wait: msk.delivery.latency.ms</text>
+<rect x="740" y="288" width="350" height="74" rx="8" fill="#fff" stroke="#cbd5e1" stroke-dasharray="5 4"/>
+<text x="756" y="318" font-size="12" fill="#334155">Kafka record headers, unchanged</text>
+<line x1="300" y1="325" x2="318" y2="325" stroke="#94a3b8" stroke-width="1.5"/>
+<line x1="165" y1="363" x2="165" y2="371" stroke="#475569" stroke-width="2" marker-end="url(#a)"/>
+<rect x="30" y="372" width="270" height="74" rx="8" fill="#f8fafc" stroke="#cbd5e1"/>
+<text x="46" y="404" font-size="15" font-weight="700" fill="#0f172a">iot-ingest-consumer</text>
+<text x="46" y="424" font-size="11" fill="#475569">.NET 10, EKS</text>
+<rect x="320" y="372" width="400" height="74" rx="8" fill="#ccfbf1" stroke="#0f766e" stroke-width="2"/>
+<text x="336" y="396" font-size="14" font-weight="700" fill="#134e4a">New Relic .NET agent</text>
+<text x="336" y="414" font-size="12" fill="#134e4a">Confluent.Kafka and Npgsql auto-instrumented</text>
+<text x="336" y="432" font-size="12" fill="#134e4a">[Transaction] + AcceptDistributedTraceHeaders</text>
+<rect x="740" y="372" width="350" height="74" rx="8" fill="#fff" stroke="#cbd5e1" stroke-dasharray="5 4"/>
+<text x="756" y="402" font-size="12" fill="#334155">Column tracingspancontext in the INSERT</text>
+<text x="756" y="420" font-size="12" fill="#334155">written inside the PersistTelemetry span</text>
+<line x1="300" y1="409" x2="318" y2="409" stroke="#94a3b8" stroke-width="1.5"/>
+<line x1="165" y1="447" x2="165" y2="455" stroke="#475569" stroke-width="2" marker-end="url(#a)"/>
+<rect x="30" y="456" width="270" height="74" rx="8" fill="#f8fafc" stroke="#cbd5e1"/>
+<text x="46" y="488" font-size="15" font-weight="700" fill="#0f172a">Postgres 17</text>
+<text x="46" y="508" font-size="11" fill="#475569">public.telemetry, logical WAL</text>
+<rect x="320" y="456" width="400" height="74" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-width="2"/>
+<text x="336" y="480" font-size="14" font-weight="700" fill="#334155">No trace instrumentation</text>
+<text x="336" y="498" font-size="12" fill="#334155">Metrics only: NRDOT nrpostgresql receiver</text>
+<rect x="740" y="456" width="350" height="74" rx="8" fill="#fff" stroke="#cbd5e1" stroke-dasharray="5 4"/>
+<text x="756" y="486" font-size="12" fill="#334155">Row commits to the WAL with its context</text>
+<text x="756" y="504" font-size="12" fill="#334155">Postgres emits no spans of its own</text>
+<line x1="300" y1="493" x2="318" y2="493" stroke="#94a3b8" stroke-width="1.5"/>
+<line x1="165" y1="531" x2="165" y2="539" stroke="#475569" stroke-width="2" marker-end="url(#a)"/>
+<rect x="30" y="540" width="270" height="74" rx="8" fill="#f8fafc" stroke="#cbd5e1"/>
+<text x="46" y="572" font-size="15" font-weight="700" fill="#0f172a">debezium-connect</text>
+<text x="46" y="592" font-size="11" fill="#475569">Kafka Connect (Strimzi)</text>
+<rect x="320" y="540" width="400" height="74" rx="8" fill="#ffedd5" stroke="#c2410c" stroke-width="2"/>
+<text x="336" y="564" font-size="14" font-weight="700" fill="#7c2d12">OpenTelemetry Java agent, OTLP to New Relic</text>
+<text x="336" y="582" font-size="12" fill="#7c2d12">ActivateTracingSpan SMT: db-log-write, debezium-read</text>
+<text x="336" y="600" font-size="12" fill="#7c2d12">Agent Kafka instrumentation disabled</text>
+<rect x="740" y="540" width="350" height="74" rx="8" fill="#fff" stroke="#cbd5e1" stroke-dasharray="5 4"/>
+<text x="756" y="570" font-size="12" fill="#334155">Kafka headers traceparent, tracestate</text>
+<text x="756" y="588" font-size="12" fill="#334155">W3C only, written by the OTel propagator</text>
+<line x1="300" y1="577" x2="318" y2="577" stroke="#94a3b8" stroke-width="1.5"/>
+<line x1="165" y1="615" x2="165" y2="623" stroke="#475569" stroke-width="2" marker-end="url(#a)"/>
+<rect x="30" y="624" width="270" height="74" rx="8" fill="#f8fafc" stroke="#cbd5e1"/>
+<text x="46" y="656" font-size="15" font-weight="700" fill="#0f172a">MSK iot.public.telemetry</text>
+<text x="46" y="676" font-size="11" fill="#475569">managed Kafka</text>
+<rect x="320" y="624" width="400" height="74" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-width="2"/>
+<text x="336" y="648" font-size="14" font-weight="700" fill="#334155">No spans, headers pass through unchanged</text>
+<text x="336" y="666" font-size="12" fill="#334155">Read by two consumer groups</text>
+<rect x="740" y="624" width="350" height="74" rx="8" fill="#fff" stroke="#cbd5e1" stroke-dasharray="5 4"/>
+<text x="756" y="654" font-size="12" fill="#334155">Kafka record headers (W3C)</text>
+<text x="756" y="672" font-size="12" fill="#334155">Each group gets every record</text>
+<line x1="300" y1="661" x2="318" y2="661" stroke="#94a3b8" stroke-width="1.5"/>
+<line x1="165" y1="699" x2="165" y2="707" stroke="#475569" stroke-width="2" marker-end="url(#a)"/>
+<rect x="30" y="708" width="270" height="74" rx="8" fill="#f8fafc" stroke="#cbd5e1"/>
+<text x="46" y="740" font-size="15" font-weight="700" fill="#0f172a">iot-cdc-consumer</text>
+<text x="46" y="760" font-size="11" fill="#475569">.NET 10, EKS, group iot-cdc-consumer</text>
+<rect x="320" y="708" width="400" height="74" rx="8" fill="#ccfbf1" stroke="#0f766e" stroke-width="2"/>
+<text x="336" y="732" font-size="14" font-weight="700" fill="#134e4a">New Relic .NET agent</text>
+<text x="336" y="750" font-size="12" fill="#134e4a">[Transaction] + AcceptDistributedTraceHeaders</text>
+<text x="336" y="768" font-size="12" fill="#134e4a">Span: ProcessTelemetryChange</text>
+<rect x="740" y="708" width="350" height="74" rx="8" fill="#fff" stroke="#cbd5e1" stroke-dasharray="5 4"/>
+<text x="756" y="738" font-size="12" fill="#334155">End of this branch</text>
+<line x1="300" y1="745" x2="318" y2="745" stroke="#94a3b8" stroke-width="1.5"/>
+<text x="185" y="796" font-size="11" fill="#64748b">second consumer group, same topic (branch, not a next hop)</text>
+<rect x="30" y="792" width="270" height="74" rx="8" fill="#f8fafc" stroke="#cbd5e1"/>
+<text x="46" y="824" font-size="15" font-weight="700" fill="#0f172a">iot-opensearch-indexer</text>
+<text x="46" y="844" font-size="11" fill="#475569">.NET 10, EKS, group iot-opensearch-indexer</text>
+<rect x="320" y="792" width="400" height="74" rx="8" fill="#ccfbf1" stroke="#0f766e" stroke-width="2"/>
+<text x="336" y="816" font-size="14" font-weight="700" fill="#134e4a">New Relic .NET agent</text>
+<text x="336" y="834" font-size="12" fill="#134e4a">[Transaction] + AcceptDistributedTraceHeaders</text>
+<text x="336" y="852" font-size="12" fill="#134e4a">Span: IndexDocument (HTTP PUT)</text>
+<rect x="740" y="792" width="350" height="74" rx="8" fill="#fff" stroke="#cbd5e1" stroke-dasharray="5 4"/>
+<text x="756" y="822" font-size="12" fill="#334155">HTTP PUT _doc/{id} to OpenSearch</text>
+<text x="756" y="840" font-size="12" fill="#334155">trace_id stored in the document</text>
+<line x1="300" y1="829" x2="318" y2="829" stroke="#94a3b8" stroke-width="1.5"/>
+<line x1="165" y1="867" x2="165" y2="875" stroke="#475569" stroke-width="2" marker-end="url(#a)"/>
+<rect x="30" y="876" width="270" height="74" rx="8" fill="#f8fafc" stroke="#cbd5e1"/>
+<text x="46" y="908" font-size="15" font-weight="700" fill="#0f172a">OpenSearch 2.19</text>
+<text x="46" y="928" font-size="11" fill="#475569">in-cluster, index iot-telemetry</text>
+<rect x="320" y="876" width="400" height="74" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-width="2"/>
+<text x="336" y="900" font-size="14" font-weight="700" fill="#334155">No instrumentation, no spans</text>
+<text x="336" y="918" font-size="12" fill="#334155">Only client-measured time is visible</text>
+<rect x="740" y="876" width="350" height="74" rx="8" fill="#fff" stroke="#cbd5e1" stroke-dasharray="5 4"/>
+<text x="756" y="906" font-size="12" fill="#334155">End of trace</text>
+<text x="756" y="924" font-size="12" fill="#334155">Browse docs: make opensearch-ui</text>
+<line x1="300" y1="913" x2="318" y2="913" stroke="#94a3b8" stroke-width="1.5"/>
+<text x="40" y="980" font-size="12" font-weight="700" fill="#475569">LEGEND</text>
+<rect x="120" y="966" width="22" height="18" rx="4" fill="#ccfbf1" stroke="#0f766e" stroke-width="2"/><text x="150" y="980" font-size="12" fill="#334155">New Relic APM agent</text>
+<rect x="340" y="966" width="22" height="18" rx="4" fill="#ffedd5" stroke="#c2410c" stroke-width="2"/><text x="370" y="980" font-size="12" fill="#334155">OpenTelemetry agent</text>
+<rect x="560" y="966" width="22" height="18" rx="4" fill="#f1f5f9" stroke="#64748b" stroke-width="2"/><text x="590" y="980" font-size="12" fill="#334155">No spans emitted</text>
+</svg>
+<p>Source: <code>instrumentation-per-hop.svg</code>. See <code>docs/architecture.md</code> for the hop table.</p>
+</main></body></html>

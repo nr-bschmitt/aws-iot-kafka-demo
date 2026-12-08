@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 860" width="1120" height="860" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title>Why Debezium appears beside Postgres in the trace map</title>
+  <desc>Top: real data flow from ingest consumer to Postgres to WAL to Debezium. Bottom: trace span tree where the Postgres INSERT span and Debezium db-log-write span are siblings under PersistTelemetry.</desc>
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
+    </marker>
+    <marker id="arrO" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#c2410c"/>
+    </marker>
+  </defs>
+  <rect width="1120" height="860" fill="#ffffff"/>
+
+  <text x="40" y="44" font-size="24" font-weight="700" fill="#0f172a">Why Debezium sits beside Postgres in the trace map</text>
+  <text x="40" y="68" font-size="14" fill="#475569">Trace b69959283d1338bfaa592a036c01dd5a: the map draws who passed trace context, not where data flows.</text>
+
+  <!-- Panel 1 -->
+  <rect x="30" y="90" width="1060" height="200" rx="10" fill="#f8fafc" stroke="#cbd5e1"/>
+  <text x="50" y="118" font-size="15" font-weight="700" fill="#0f172a">1. What really happens: data flow</text>
+
+  <rect x="50" y="150" width="190" height="80" rx="8" fill="#ccfbf1" stroke="#0f766e" stroke-width="2"/>
+  <text x="145" y="184" text-anchor="middle" font-size="15" font-weight="700" fill="#134e4a">iot-ingest-consumer</text>
+  <text x="145" y="206" text-anchor="middle" font-size="12" fill="#134e4a">writes row + traceparent</text>
+
+  <rect x="310" y="150" width="150" height="80" rx="8" fill="#dbeafe" stroke="#1d4ed8" stroke-width="2"/>
+  <text x="385" y="184" text-anchor="middle" font-size="15" font-weight="700" fill="#1e3a8a">Postgres</text>
+  <text x="385" y="206" text-anchor="middle" font-size="12" fill="#1e3a8a">table: telemetry</text>
+
+  <rect x="530" y="150" width="110" height="80" rx="8" fill="#e2e8f0" stroke="#475569" stroke-width="2"/>
+  <text x="585" y="184" text-anchor="middle" font-size="15" font-weight="700" fill="#1e293b">WAL</text>
+  <text x="585" y="206" text-anchor="middle" font-size="12" fill="#1e293b">commit log</text>
+
+  <rect x="710" y="150" width="170" height="80" rx="8" fill="#ffedd5" stroke="#c2410c" stroke-width="2"/>
+  <text x="795" y="184" text-anchor="middle" font-size="15" font-weight="700" fill="#7c2d12">debezium-connect</text>
+  <text x="795" y="206" text-anchor="middle" font-size="12" fill="#7c2d12">reads WAL, emits event</text>
+
+  <rect x="930" y="150" width="140" height="80" rx="8" fill="#ede9fe" stroke="#6d28d9" stroke-width="2"/>
+  <text x="1000" y="184" text-anchor="middle" font-size="15" font-weight="700" fill="#4c1d95">iot-cdc-consumer</text>
+  <text x="1000" y="206" text-anchor="middle" font-size="12" fill="#4c1d95">via Kafka</text>
+
+  <g stroke="#475569" stroke-width="2.5" fill="none" marker-end="url(#arr)">
+    <line x1="240" y1="190" x2="308" y2="190"/>
+    <line x1="460" y1="190" x2="528" y2="190"/>
+    <line x1="640" y1="190" x2="708" y2="190"/>
+    <line x1="880" y1="190" x2="928" y2="190"/>
+  </g>
+  <text x="274" y="178" text-anchor="middle" font-size="11" fill="#475569">INSERT</text>
+  <text x="494" y="178" text-anchor="middle" font-size="11" fill="#475569">commit</text>
+  <text x="674" y="178" text-anchor="middle" font-size="11" fill="#475569">read</text>
+  <text x="50" y="268" font-size="13" fill="#334155">Postgres really is upstream of Debezium. A trace cannot show that, because Postgres emits no spans of its own.</text>
+
+  <!-- Panel 2 -->
+  <rect x="30" y="310" width="1060" height="490" rx="10" fill="#f8fafc" stroke="#cbd5e1"/>
+  <text x="50" y="338" font-size="15" font-weight="700" fill="#0f172a">2. What the trace records: span parent / child</text>
+
+  <!-- root -->
+  <rect x="50" y="470" width="230" height="76" rx="8" fill="#ccfbf1" stroke="#0f766e" stroke-width="2"/>
+  <text x="165" y="498" text-anchor="middle" font-size="14" font-weight="700" fill="#134e4a">PersistTelemetry</text>
+  <text x="165" y="518" text-anchor="middle" font-size="12" fill="#134e4a">iot-ingest-consumer</text>
+  <text x="165" y="535" text-anchor="middle" font-size="11" fill="#134e4a">span 0014afc0…</text>
+
+  <!-- INSERT -->
+  <rect x="390" y="380" width="300" height="90" rx="8" fill="#dbeafe" stroke="#1d4ed8" stroke-width="2"/>
+  <text x="540" y="408" text-anchor="middle" font-size="14" font-weight="700" fill="#1e3a8a">Datastore/…/telemetry/insert</text>
+  <text x="540" y="428" text-anchor="middle" font-size="12" fill="#1e3a8a">client span, owned by iot-ingest-consumer</text>
+  <text x="540" y="446" text-anchor="middle" font-size="11" fill="#1e3a8a">the "Postgres" node: a leaf in the trace</text>
+  <text x="540" y="461" text-anchor="middle" font-size="11" fill="#1e3a8a">(no child spans)</text>
+
+  <!-- db-log-write -->
+  <rect x="390" y="570" width="300" height="76" rx="8" fill="#ffedd5" stroke="#c2410c" stroke-width="2"/>
+  <text x="540" y="598" text-anchor="middle" font-size="14" font-weight="700" fill="#7c2d12">db-log-write</text>
+  <text x="540" y="618" text-anchor="middle" font-size="12" fill="#7c2d12">debezium-connect</text>
+  <text x="540" y="635" text-anchor="middle" font-size="11" fill="#7c2d12">parent = PersistTelemetry</text>
+
+  <!-- debezium-read -->
+  <rect x="730" y="530" width="220" height="60" rx="8" fill="#ffedd5" stroke="#c2410c" stroke-width="2"/>
+  <text x="840" y="556" text-anchor="middle" font-size="14" font-weight="700" fill="#7c2d12">debezium-read</text>
+  <text x="840" y="574" text-anchor="middle" font-size="12" fill="#7c2d12">debezium-connect</text>
+
+  <!-- cdc -->
+  <rect x="730" y="610" width="220" height="60" rx="8" fill="#ede9fe" stroke="#6d28d9" stroke-width="2"/>
+  <text x="840" y="636" text-anchor="middle" font-size="14" font-weight="700" fill="#4c1d95">ProcessTelemetryChange</text>
+  <text x="840" y="654" text-anchor="middle" font-size="12" fill="#4c1d95">iot-cdc-consumer</text>
+
+  <!-- opensearch-indexer -->
+  <rect x="730" y="690" width="220" height="60" rx="8" fill="#fef9c3" stroke="#a16207" stroke-width="2"/>
+  <text x="840" y="716" text-anchor="middle" font-size="14" font-weight="700" fill="#713f12">IndexTelemetry</text>
+  <text x="840" y="734" text-anchor="middle" font-size="12" fill="#713f12">iot-opensearch-indexer</text>
+  <text x="970" y="716" font-size="11" fill="#713f12">leaf: HTTP PUT to</text>
+  <text x="970" y="731" font-size="11" fill="#713f12">OpenSearch (no spans)</text>
+
+  <!-- tree edges -->
+  <g stroke="#475569" stroke-width="2.5" fill="none" marker-end="url(#arr)">
+    <path d="M280,490 C335,490 335,418 388,418"/>
+    <path d="M690,608 C710,608 710,560 728,560"/>
+    <path d="M690,608 C710,608 710,640 728,640"/>
+    <path d="M690,608 C706,608 706,720 728,720"/>
+  </g>
+  <!-- the key edge -->
+  <path d="M280,526 C335,526 335,608 388,608" stroke="#c2410c" stroke-width="3.5" fill="none" marker-end="url(#arrO)"/>
+  <text x="62" y="580" font-size="12" font-weight="700" fill="#c2410c">traceparent stored in the row column</text>
+  <text x="62" y="597" font-size="12" font-weight="700" fill="#c2410c">tracingspancontext; Debezium reads it</text>
+  <text x="62" y="614" font-size="12" font-weight="700" fill="#c2410c">and parents its span here.</text>
+
+  <!-- sibling bracket -->
+  <text x="1070" y="372" text-anchor="end" font-size="13" font-weight="700" fill="#0f172a">Result on the entity map</text>
+  <text x="1070" y="392" text-anchor="end" font-size="12" fill="#334155">iot-ingest-consumer → debezium-connect → iot-cdc-consumer</text>
+  <text x="1070" y="410" text-anchor="end" font-size="12" fill="#334155">"Postgres" hangs off iot-ingest-consumer as a datastore leaf.</text>
+
+  <text x="50" y="780" font-size="12" fill="#334155">INSERT and db-log-write are siblings: the row's context is written before the INSERT span exists, so it can only point at PersistTelemetry.</text>
+</svg>

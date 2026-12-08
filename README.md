@@ -9,7 +9,9 @@ device-simulator ──MQTT5──▶ IoT Core ──rule──▶ MSK [iot.tele
    (.NET, NR agent)                                                         (.NET, NR agent)              │ WAL
                                                                                                           ▼
                            cdc-consumer ◀── MSK [iot.public.telemetry] ◀── Debezium on Kafka Connect (OTel agent)
-                          (.NET, NR agent)
+                          (.NET, NR agent)                │
+                                                          └──▶ opensearch-indexer ──PUT──▶ OpenSearch
+                                                               (.NET, NR agent)      (second consumer group)
 ```
 
 See [docs/architecture.md](docs/architecture.md) for how the context crosses each hop,
@@ -21,7 +23,7 @@ and [docs/demo-script.md](docs/demo-script.md) for the walkthrough and NRQL.
 |-------|-----------|
 | Terraform (`infra/terraform`) | VPC (2 AZ, 1 NAT), EKS 1.34 (3× t3.large), MSK provisioned (2× kafka.t3.small, SASL/SCRAM), IoT thing/cert/policy, IoT topic rule → Kafka (VPC destination), ECR repos, K8s namespace + secrets + gp3 StorageClass |
 | Operators (`make operators`) | Strimzi 0.48 (watching `iot-demo`), New Relic `nri-bundle` |
-| Helm (`deploy/helm/iot-demo`) | device-simulator, ingest-consumer, cdc-consumer, Postgres 17, KafkaConnect + Debezium KafkaConnector, topic-creation Job, Kafka toolbox |
+| Helm (`deploy/helm/iot-demo`) | device-simulator, ingest-consumer, cdc-consumer, opensearch-indexer, Postgres 17, OpenSearch 2.19 + Dashboards (single node, security off), KafkaConnect + Debezium KafkaConnector, topic-creation Job, Kafka toolbox |
 | Kafka monitoring (`make otel-kafka`) | NRDOT collector that sends MSK topic and consumer-group metrics to New Relic (see [Kafka monitoring](#kafka-monitoring)) |
 | PostgreSQL monitoring (`make otel-postgres`) | NRDOT collector with the `nrpostgresql` receiver, plus a read-only `newrelic` DB user created by the chart (see [PostgreSQL monitoring](#postgresql-monitoring)) |
 
@@ -53,8 +55,8 @@ make peek-cdc  # headers written by Debezium
 ```
 Then in New Relic open **APM → iot-device-simulator → Distributed tracing**.
 
-Useful targets: `make help`, `logs-device|logs-ingest|logs-cdc|logs-connect`,
-`connector-status`, `psql`, `iot-errors`, `restart`.
+Useful targets: `make help`, `logs-device|logs-ingest|logs-cdc|logs-indexer|logs-connect`,
+`connector-status`, `psql`, `opensearch-ui`, `opensearch-peek`, `iot-errors`, `restart`.
 
 The apps have no web UI. Use New Relic, the `make` targets above, or `kubectl port-forward`
 to `svc/debezium-connect-api` (8083) or `svc/postgres` (5432).
@@ -74,8 +76,26 @@ Use a new `TAG` for every change. Without commits, `TAG` defaults to `dev`, and 
 that already cached `:dev` keeps running the old image after you push a new one
 (`imagePullPolicy: IfNotPresent`, and Strimzi doesn't expose a pull policy for Connect).
 
+## OpenSearch
+`opensearch-indexer` reads `iot.public.telemetry` in its own consumer group
+(`iot-opensearch-indexer`), so it gets every change event the cdc-consumer does, and writes
+each row to the `iot-telemetry` index. Its transaction `Kafka/IndexTelemetry` joins the
+same trace and is a sibling of `Kafka/ProcessTelemetryChange` under `db-log-write`.
+OpenSearch emits no spans, so the `IndexDocument` span is the only trace of the call.
+
+- **Browse the data:** `make opensearch-ui` port-forwards OpenSearch Dashboards to
+  http://localhost:5601 (create an index pattern for `iot-telemetry`, then use Discover).
+  `make opensearch-peek` prints the document count and the 3 newest documents.
+- **Link to the trace:** each document has a `trace_id` field.
+- **Demo only:** the security plugin is off (no TLS, no auth), and the single node has no
+  replicas. It runs in the cluster and is not exposed.
+- **Sizing:** OpenSearch uses a 384m heap (640Mi request, 896Mi limit) and Dashboards 384Mi
+  to 768Mi. Raise them in `values.yaml` if a pod is OOM-killed.
+- **Client:** plain `HttpClient`, not an OpenSearch client package. Whether the .NET agent
+  also records the call as an external span has not been checked.
+
 ## Application logs
-The three .NET services write one line per log event to stdout, and nri-bundle's Fluent Bit
+The four .NET services write one line per log event to stdout, and nri-bundle's Fluent Bit
 ships it to New Relic. A shared console formatter (`src/Shared/Logging`) appends the
 `NR-LINKING|...` token to each line, which links the log to the APM entity and, inside a
 transaction, to the trace and span. The agent's own decoration isn't used: for
@@ -200,15 +220,18 @@ Run `make deploy` first.
 ```bash
 make down
 ```
-This writes a kubeconfig entry for the demo cluster, uninstalls the Helm releases (so the
-EBS volume is released) and runs `terraform destroy`. If Terraform output has no cluster,
+This writes a kubeconfig entry for the demo cluster, uninstalls the Helm releases, deletes the
+PersistentVolumeClaims (Postgres and OpenSearch) so their EBS volumes are released, and runs
+`terraform destroy`. Volumes left behind by a StatefulSet would otherwise keep billing. If Terraform output has no cluster,
 it skips the Helm step. Check for leftover EBS volumes, ENIs or MSK configurations if
 destroy fails part-way.
 
 ## Cost
 While it's running, expect roughly **$12–15/day** (EKS control plane, 3× t3.large,
 NAT gateway, 2× MSK kafka.t3.small, EBS) plus New Relic ingest. The metric stream adds
-CloudWatch's per-metric-update charge and Firehose ingest; with only two namespaces this is cents a day. **Tear it down after demos.**
+CloudWatch's per-metric-update charge and Firehose ingest; with only two namespaces this is cents a day.
+OpenSearch and Dashboards add about 1Gi of memory requests. If a pod stays `Pending`, check
+`kubectl describe pod` and add a node. **Tear it down after demos.**
 
 ## Troubleshooting
 
@@ -228,8 +251,33 @@ CloudWatch's per-metric-update charge and Firehose ingest; with only two namespa
 - Every virtual device shares one IoT certificate. Real fleets use one certificate per device.
 - The Kafka monitoring collector reuses the same MSK SCRAM credentials as the apps.
 - The PostgreSQL collector connects as a read-only `newrelic` user (`pg_monitor`) without TLS.
+- OpenSearch runs with the security plugin off: no TLS, no authentication. It is only reachable
+  inside the cluster (and through `make opensearch-ui`'s port-forward).
 - Terraform state contains the IoT private key, the SCRAM password and the NR license
   key. Use an encrypted remote backend if you share it.
+
+## Known limitations
+- **Best-effort delivery.** Consumers log a failed message and move on. Nothing retries or
+  dead-letters it, so an OpenSearch outage loses documents from the index.
+- **Sampled traces.** Only sampled traces are stored, so a given trace id may not exist. An
+  unsampled trace (`-00` flag) has no downstream spans.
+- **Gaps with no spans.** IoT Core and the time a record waits in a Kafka topic emit no spans.
+  The waterfall shows empty space there. `msk.delivery.latency.ms` and the consumer-lag panels
+  explain it.
+- **Postgres is not a service in the trace.** The INSERT is a datastore span owned by
+  `iot-ingest-consumer`, and Debezium is its sibling, not its child. See
+  [docs/diagrams.html](docs/diagrams.html).
+- **Topics are not entities.** Kafka topics don't appear on the entity map because nothing
+  emits produce or consume spans.
+- **OpenSearch** is a single node with no replicas and a short refresh delay before a new
+  document is searchable. That delay is not part of `e2e.latency.ms`.
+
+## If you run this yourself
+The repo is mainly a reference, but it deploys end to end with `make up`. You need an AWS
+account and a New Relic account with the keys listed under [Prerequisites](#prerequisites).
+It runs EKS, MSK and a NAT gateway, which bill by the hour (see [Cost](#cost)), so run
+`make down` when you finish. The region defaults to `us-east-1`; see
+[Choosing a region](#choosing-a-region).
 
 ## Repo layout
 ```
@@ -239,6 +287,7 @@ src/                     .NET 10 solution (IotDemo.slnx) + one Dockerfile for al
   DeviceSimulator/       MQTT 5 publisher (trace root)
   IngestConsumer/        MSK → Postgres
   CdcConsumer/           Debezium topic consumer (trace leaf)
+  OpenSearchIndexer/     Second consumer group on the Debezium topic; indexes rows into OpenSearch
   Shared.Tests/          xUnit tests for the trace-context helpers
 docker/kafka-connect/    Strimzi Connect image with Debezium + OTel
 deploy/helm/             iot-demo chart, nri-bundle values, Kafka and PostgreSQL collector values

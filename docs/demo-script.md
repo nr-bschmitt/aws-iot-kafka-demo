@@ -1,5 +1,10 @@
 # Demo script
 
+**Story.** Customers say items are slow to appear in the online portal. The portal reads from
+OpenSearch, so the question is where the time goes between a device reading and the item
+being searchable. This demo assumes the slowness is already known and starts from a slow
+trace. Section 5 creates one on demand with `make scenario-lag-on`.
+
 ## 0. Before the audience arrives
 - `make up` (first time ~30–40 min). Then `make status`: every pod should be `Running`,
   and the KafkaConnect and KafkaConnector should show `READY=True`.
@@ -17,11 +22,12 @@ Copy a `trace.id` from the device log and show that it appears at every stage.
 Each line ends with `NR-LINKING|<entity guid>|<host>|<trace.id>|<span.id>|<app name>|`.
 New Relic parses that token into attributes, which is what links the line to the entity and trace.
 
-## 2. New Relic: one trace, four services (5 min)
+## 2. New Relic: one trace, five services (5 min)
 1. **APM & Services → iot-device-simulator → Distributed tracing.** Open a recent
    `IoT/PublishTelemetry` trace.
 2. Walk the waterfall: device → (gap = IoT Core + MSK) → ingest consumer → Postgres
-   INSERT → debezium-connect `db-log-write` / `debezium-read` → cdc-consumer.
+   INSERT → debezium-connect `db-log-write` / `debezium-read` → cdc-consumer, with
+   opensearch-indexer (`Kafka/IndexTelemetry`) as a sibling branch.
 3. Click the Postgres datastore span. It shows the SQL, the duration and the database instance.
 4. Click a cdc-consumer span → **Logs** tab. These are logs in context from Fluent Bit plus agent decoration.
 5. **Service map**: entity relationships are inferred from the traces.
@@ -59,6 +65,10 @@ FACET deviceId SINCE 1 hour ago
 
 ## 5. Scenario: slow ingest consumer (lag slows the trace)
 
+Start here for the "items are slow to appear" story: open **Distributed tracing**, sort by
+duration, and open a slow trace. The `e2e.latency.ms` attribute on `Kafka/IndexTelemetry`
+and the dashboard panel "Time for an item to appear in OpenSearch" give the number.
+
 Shows consumer lag building on `iot.telemetry.raw` and the same backlog stretching
 traces. Nothing is wrong with the code path; the consumer is just too slow for the
 input rate.
@@ -89,3 +99,12 @@ SINCE 30 minutes ago TIMESERIES
 FROM Span SELECT max(timestamp) - min(timestamp) AS 'trace span ms' WHERE entity.name = 'iot-ingest-consumer'
 OR entity.name = 'iot-device-simulator' FACET trace.id SINCE 30 minutes ago LIMIT 20
 ```
+
+## 6. Browse the data in OpenSearch
+1. `make opensearch-ui`, open http://localhost:5601, create an index pattern for
+   `iot-telemetry` (time field `@timestamp`), then open Discover.
+2. Pick a document and copy its `trace_id`. Find the trace in New Relic by that id; the
+   `IndexDocument` span is the OpenSearch call.
+3. Quick check without the UI: `make opensearch-peek`.
+4. The indexer's consumer group `iot-opensearch-indexer` shows up on the lag panels alongside
+   `iot-cdc-consumer`. Two groups read one topic and each tracks its own offsets.

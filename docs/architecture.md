@@ -1,13 +1,16 @@
 # Architecture
 
 ```mermaid
-flowchart LR
+flowchart TD
   subgraph EKS["EKS cluster (namespace iot-demo)"]
     SIM["device-simulator<br/>.NET 10 + NR agent<br/><i>root transaction</i>"]
     ING["ingest-consumer<br/>.NET 10 + NR agent"]
     PG[("Postgres 17<br/>public.telemetry<br/>wal_level=logical")]
     DBZ["Kafka Connect (Strimzi)<br/>Debezium Postgres connector<br/>+ OTel Java agent"]
     CDC["cdc-consumer<br/>.NET 10 + NR agent"]
+    OSI["opensearch-indexer<br/>.NET 10 + NR agent"]
+    OS[("OpenSearch 2.19<br/>index iot-telemetry")]
+    OSD["OpenSearch Dashboards<br/>make opensearch-ui"]
     NRI["nri-bundle<br/>infra · k8s · logs"]
     KMON["kafka-monitoring<br/>NRDOT collector<br/>kafka_metrics receiver"]
     PMON["postgres-monitoring<br/>NRDOT collector<br/>nrpostgresql receiver"]
@@ -29,8 +32,11 @@ flowchart LR
   PG -- "WAL / pgoutput" --> DBZ
   DBZ -- "headers: traceparent, tracestate" --> MSK2
   MSK2 --> CDC
+  MSK2 --> OSI
+  OSI -- "PUT _doc/id" --> OS
+  OSD --> OS
 
-  SIM & ING & CDC -. "APM agent" .-> NR
+  SIM & ING & CDC & OSI -. "APM agent" .-> NR
   DBZ -. "OTLP" .-> NR
   NRI -.-> NR
 
@@ -41,7 +47,17 @@ flowchart LR
   MSK & IOT -. "CloudWatch metrics" .-> CW
   CW -.-> FH
   FH -. "license key" .-> NR
+
+  classDef dark fill:#1a1a1a,stroke:#6b7280,color:#ffffff
+  class SIM,ING,PG,DBZ,CDC,OSI,OS,OSD,NRI,KMON,PMON,IOT,MSK1,MSK2,CW,FH,NR dark
+  style EKS fill:#000000,stroke:#6b7280,color:#ffffff
+  style MSK fill:#000000,stroke:#6b7280,color:#ffffff
 ```
+
+Browse the indexed data with `make opensearch-ui` (OpenSearch Dashboards on
+`localhost:5601`, create an index pattern for `iot-telemetry`) or `make opensearch-peek`
+(count and newest documents). Each document carries a `trace_id` field that matches the
+trace in New Relic.
 
 Monitoring paths besides the APM agents:
 
@@ -59,6 +75,7 @@ Monitoring paths besides the APM agents:
 | 4 | ingest-consumer → Postgres | `tracingspancontext` column (java.util.Properties text: `traceparent=…\ntracestate=…`) | `InsertDistributedTraceHeaders` inside the `PersistTelemetry` span | Debezium `ActivateTracingSpan` SMT |
 | 5 | Debezium → MSK | Kafka headers `traceparent`, `tracestate` (W3C) | Debezium SMT via the OpenTelemetry propagator | — |
 | 6 | MSK → cdc-consumer | Kafka headers | — | `AcceptDistributedTraceHeaders` in `CdcWorker.HandleChangeEvent` |
+| 7 | MSK → opensearch-indexer | Kafka headers (same record as hop 6, separate consumer group) | — | `AcceptDistributedTraceHeaders` in `IndexWorker.HandleChangeEvent` |
 
 ### Expected trace shape
 
@@ -72,8 +89,10 @@ iot-device-simulator   IoT/PublishTelemetry                       (root)
          └─ debezium-connect   db-log-write        (OTel, starts at the source commit)
             ┆  ⟵ gap: commit → capture (Debezium idle sleep, up to poll.interval.ms)
             ├─ debezium-read                       (starts when the connector captured the change)
-            └─ iot-cdc-consumer   Kafka/ProcessTelemetryChange
-               └─ EvaluateAlertRules
+            ├─ iot-cdc-consumer   Kafka/ProcessTelemetryChange
+            │  └─ EvaluateAlertRules
+            └─ iot-opensearch-indexer   Kafka/IndexTelemetry
+               └─ IndexDocument   (HTTP PUT to OpenSearch; OpenSearch emits no spans)
 ```
 
 When consumer lag builds (see the slow-consumer scenario in [demo-script.md](demo-script.md)),

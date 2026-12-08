@@ -11,6 +11,8 @@ flowchart LR
     DBZ["<b>Kafka Connect + Debezium</b><br/>OTel service: debezium-connect<br/>spans: db-log-write, debezium-read"]
     CDC["<b>cdc-consumer</b><br/>APM app: iot-cdc-consumer<br/>group: iot-cdc-consumer<br/>txn: <b>Kafka/ProcessTelemetryChange</b><br/>span: EvaluateAlertRules"]
     COL["<b>kafka-monitoring</b><br/>NRDOT collector<br/>kafka_metrics receiver"]
+    OSI["<b>opensearch-indexer</b><br/>APM app: iot-opensearch-indexer<br/>group: iot-opensearch-indexer<br/>txn: <b>Kafka/IndexTelemetry</b><br/>span: IndexDocument"]
+    OS[("<b>OpenSearch 2.19</b><br/>index: iot-telemetry<br/>no spans")]
     PGCOL["<b>postgres-monitoring</b><br/>NRDOT collector<br/>nrpostgresql receiver<br/>user: newrelic (pg_monitor)"]
   end
 
@@ -32,8 +34,10 @@ flowchart LR
   DBZ -- "produce" --> CDCT
   DBZ -. "offsets, configs, status" .-> INT
   CDCT -- "consume" --> CDC
+  CDCT -- "consume (2nd group)" --> OSI
+  OSI -- "PUT _doc/id" --> OS
 
-  SIM & ING & CDC -. "APM agents" .-> NR
+  SIM & ING & CDC & OSI -. "APM agents" .-> NR
   DBZ -. "OTLP spans (OTel javaagent)" .-> NR
   COL -. "topic, partition and consumer-group metrics" .-> MSK
   COL -. "OTLP metrics" .-> NR
@@ -44,4 +48,4 @@ flowchart LR
 Notes:
 - No .NET transaction produces to Kafka. The IoT Core rule and Debezium write the two data topics, so the trace is carried by record headers, not by a producing span.
 - `iot.telemetry.raw` and `iot.public.telemetry` are created by the topic Job (MSK has `auto.create.topics.enable=false`). Connect creates its own three internal topics.
-- Transaction names are the `SetTransactionName` values in `SimulatorWorker`, `IngestWorker` and `CdcWorker`.
+- Transaction names are the `SetTransactionName` values in `SimulatorWorker`, `IngestWorker`, `CdcWorker` and `IndexWorker`.
