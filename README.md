@@ -4,14 +4,17 @@ This demo shows one New Relic distributed trace that starts on a (simulated) IoT
 device and survives two hops that APM agents can't see by themselves: the
 **AWS IoT Core** rules engine and **Postgres change-data-capture via Debezium**.
 
-```
-device-simulator ──MQTT5──▶ IoT Core ──rule──▶ MSK [iot.telemetry.raw] ──▶ ingest-consumer ──INSERT──▶ Postgres
-   (.NET, NR agent)                                                         (.NET, NR agent)              │ WAL
-                                                                                                          ▼
-                           cdc-consumer ◀── MSK [iot.public.telemetry] ◀── Debezium on Kafka Connect (OTel agent)
-                          (.NET, NR agent)                │
-                                                          └──▶ opensearch-indexer ──PUT──▶ OpenSearch
-                                                               (.NET, NR agent)      (second consumer group)
+```mermaid
+flowchart LR
+    sim["device-simulator<br/>(.NET, NR agent)"] -->|MQTT5| iot[IoT Core]
+    iot -->|rule| raw[["MSK<br/>iot.telemetry.raw"]]
+    raw --> ingest["ingest-consumer<br/>(.NET, NR agent)"]
+    ingest -->|INSERT| pg[(Postgres)]
+    pg -->|WAL| dbz["Debezium on Kafka Connect<br/>(OTel agent)"]
+    dbz --> cdcTopic[["MSK<br/>iot.public.telemetry"]]
+    cdcTopic --> cdc["cdc-consumer<br/>(.NET, NR agent)"]
+    cdcTopic -->|second consumer group| idx["opensearch-indexer<br/>(.NET, NR agent)"]
+    idx -->|PUT| os[(OpenSearch)]
 ```
 
 See [docs/architecture.md](docs/architecture.md) for how the context crosses each hop,

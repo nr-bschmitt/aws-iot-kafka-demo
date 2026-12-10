@@ -25,3 +25,6 @@ TestResults/
 deleteme/
 # Internal working notes and unrelated files: never commit
 docs/HANDOFF.md
+
+# macOS
+.DS_Store
