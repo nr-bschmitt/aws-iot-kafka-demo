@@ -65,6 +65,10 @@ FACET deviceId SINCE 1 hour ago
 
 ## 5. Scenario: slow ingest consumer (lag slows the trace)
 
+To narrate it on a dashboard, open the **Gaps explained** page of the MSK dashboard and
+read it top to bottom: total delay, gap A (IoT Core), gap B (MSK wait), gap C
+(commit to capture), the comparison, then this scenario.
+
 Start here for the "items are slow to appear" story: open **Distributed tracing**, sort by
 duration, and open a slow trace. The `e2e.latency.ms` attribute on `Kafka/IndexTelemetry`
 and the dashboard panel "Time for an item to appear in OpenSearch" give the number.

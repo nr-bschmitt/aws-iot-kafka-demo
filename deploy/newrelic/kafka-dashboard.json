@@ -1,6 +1,6 @@
 {
   "name": "MSK Kafka - IoT demo",
-  "description": "Consumer lag, throughput and replication health from the OpenTelemetry kafka_metrics receiver (make otel-kafka). CloudWatch consumer-lag panels (bottom) come from the AWS Metric Stream.",
+  "description": "Consumer lag, throughput and replication health from the OpenTelemetry kafka_metrics receiver (make otel-kafka). CloudWatch consumer-lag panels (bottom) come from the AWS Metric Stream. The 'Gaps explained' page walks the demo story.",
   "permissions": "PUBLIC_READ_WRITE",
   "pages": [
     {
@@ -313,6 +313,692 @@
                 "query": "FROM Transaction SELECT average(e2e.latency.ms), percentile(e2e.latency.ms, 95) WHERE appName = 'iot-opensearch-indexer' TIMESERIES"
               }
             ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Gaps explained",
+      "description": "Walk the three span-less gaps in trace order: IoT Core, MSK wait, commit-to-capture.",
+      "widgets": [
+        {
+          "title": "The story",
+          "layout": {
+            "column": 1,
+            "row": 1,
+            "width": 12,
+            "height": 2
+          },
+          "visualization": {
+            "id": "viz.markdown"
+          },
+          "rawConfiguration": {
+            "text": "# Why are items slow to appear in the portal?\nThe portal reads from OpenSearch. A trace shows empty space in three places, because those hops emit no spans. **Read top to bottom:** how slow, then gap A, B and C in the order a reading travels, then the comparison.\n\n`device` \u2192 **A** IoT Core \u2192 **B** wait in MSK \u2192 ingest \u2192 Postgres \u2192 **C** commit-to-capture \u2192 cdc / indexer \u2192 OpenSearch"
+          }
+        },
+        {
+          "title": "Step 0",
+          "layout": {
+            "column": 1,
+            "row": 3,
+            "width": 3,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.markdown"
+          },
+          "rawConfiguration": {
+            "text": "## 0. How slow?\nTime from the device timestamp until the indexer writes the document.\n\nStart here, then ask **where the time goes**."
+          }
+        },
+        {
+          "title": "Time for an item to appear in OpenSearch (ms)",
+          "layout": {
+            "column": 4,
+            "row": 3,
+            "width": 9,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.line"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  1234567
+                ],
+                "query": "FROM Transaction SELECT average(e2e.latency.ms), percentile(e2e.latency.ms, 95) WHERE appName = 'iot-opensearch-indexer' TIMESERIES"
+              }
+            ]
+          }
+        },
+        {
+          "title": "Step 1",
+          "layout": {
+            "column": 1,
+            "row": 6,
+            "width": 3,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.markdown"
+          },
+          "rawConfiguration": {
+            "text": "## 1. Gap A: IoT Core\nBetween `PublishToIotCoreAsync` and the Kafka write. Managed service, **no spans**.\n\n`iot.core.latency.ms` = rule timestamp - device timestamp. It includes device clock skew, so read the trend, not the absolute value."
+          }
+        },
+        {
+          "title": "A: device publish to IoT rule evaluated (iot.core.latency.ms)",
+          "layout": {
+            "column": 4,
+            "row": 6,
+            "width": 9,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.line"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  1234567
+                ],
+                "query": "FROM Transaction SELECT average(iot.core.latency.ms), percentile(iot.core.latency.ms, 95) WHERE appName = 'iot-ingest-consumer' TIMESERIES"
+              }
+            ]
+          }
+        },
+        {
+          "title": "Step 2",
+          "layout": {
+            "column": 1,
+            "row": 9,
+            "width": 3,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.markdown"
+          },
+          "rawConfiguration": {
+            "text": "## 2. Gap B: wait in MSK\nThe record sits in `iot.telemetry.raw` before the consumer reads it. Nothing produces to Kafka, so **no span** covers the wait.\n\nWhen lag builds, this gap widens. Healthy: both charts near zero."
+          }
+        },
+        {
+          "title": "B: IoT rule to consumer (msk.delivery.latency.ms)",
+          "layout": {
+            "column": 4,
+            "row": 9,
+            "width": 5,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.line"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  1234567
+                ],
+                "query": "FROM Transaction SELECT average(msk.delivery.latency.ms), percentile(msk.delivery.latency.ms, 95) WHERE appName = 'iot-ingest-consumer' TIMESERIES"
+              }
+            ]
+          }
+        },
+        {
+          "title": "B: consumer lag, iot-ingest-consumer (messages)",
+          "layout": {
+            "column": 9,
+            "row": 9,
+            "width": 4,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.line"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  1234567
+                ],
+                "query": "FROM Metric SELECT latest(kafka.consumer_group.lag_sum) WHERE kafka.cluster.name = 'nr-iot-dt-demo' AND group = 'iot-ingest-consumer' FACET topic TIMESERIES"
+              }
+            ]
+          }
+        },
+        {
+          "title": "Step 3",
+          "layout": {
+            "column": 1,
+            "row": 12,
+            "width": 3,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.markdown"
+          },
+          "rawConfiguration": {
+            "text": "## 3. Gap C: commit to capture\nPostgres commits, then Debezium reads the change. Debezium sleeps up to `poll.interval.ms` (50 ms in this demo) when the WAL is idle.\n\nIn the trace it is the space between `db-log-write` and `debezium-read`."
+          }
+        },
+        {
+          "title": "C: ingest write to Debezium record (debezium.capture.latency.ms)",
+          "layout": {
+            "column": 4,
+            "row": 12,
+            "width": 9,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.line"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  1234567
+                ],
+                "query": "FROM Transaction SELECT average(debezium.capture.latency.ms), percentile(debezium.capture.latency.ms, 95) WHERE appName = 'iot-cdc-consumer' TIMESERIES"
+              }
+            ]
+          }
+        },
+        {
+          "title": "Step 4",
+          "layout": {
+            "column": 1,
+            "row": 15,
+            "width": 3,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.markdown"
+          },
+          "rawConfiguration": {
+            "text": "## 4. Add it up\nSame time window, three numbers. The biggest one is where to look first.\n\nA and B are measured on `iot-ingest-consumer`, C on `iot-cdc-consumer`."
+          }
+        },
+        {
+          "title": "Average gap per hop (ms)",
+          "layout": {
+            "column": 4,
+            "row": 15,
+            "width": 9,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.billboard"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  1234567
+                ],
+                "query": "FROM Transaction SELECT average(iot.core.latency.ms) AS 'A: IoT Core' WHERE appName = 'iot-ingest-consumer'"
+              },
+              {
+                "accountIds": [
+                  1234567
+                ],
+                "query": "FROM Transaction SELECT average(msk.delivery.latency.ms) AS 'B: MSK wait' WHERE appName = 'iot-ingest-consumer'"
+              },
+              {
+                "accountIds": [
+                  1234567
+                ],
+                "query": "FROM Transaction SELECT average(debezium.capture.latency.ms) AS 'C: commit to capture' WHERE appName = 'iot-cdc-consumer'"
+              }
+            ]
+          }
+        },
+        {
+          "title": "Step 5",
+          "layout": {
+            "column": 1,
+            "row": 18,
+            "width": 3,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.markdown"
+          },
+          "rawConfiguration": {
+            "text": "## 5. Make gap B grow\n```\nmake scenario-lag-on\n```\nSlows ingest-consumer by 1500 ms per message. After 1-3 min lag and gap B climb, the CDC hops stay fast, and step 0 grows with B. Open a slow trace to see the widening space before `Kafka/IngestTelemetry`.\n\n```\nmake scenario-lag-off\n```\nLag drains and everything falls back."
+          }
+        },
+        {
+          "title": "Injected ingest delay (ms/message)",
+          "layout": {
+            "column": 4,
+            "row": 18,
+            "width": 4,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.area"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  1234567
+                ],
+                "query": "FROM Transaction SELECT average(scenario.ingest.delay.ms) WHERE appName = 'iot-ingest-consumer' TIMESERIES"
+              }
+            ]
+          }
+        },
+        {
+          "title": "Gap B vs. total (ms)",
+          "layout": {
+            "column": 8,
+            "row": 18,
+            "width": 5,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.line"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  1234567
+                ],
+                "query": "FROM Transaction SELECT average(msk.delivery.latency.ms) AS 'B: MSK wait' WHERE appName = 'iot-ingest-consumer' TIMESERIES"
+              },
+              {
+                "accountIds": [
+                  1234567
+                ],
+                "query": "FROM Transaction SELECT average(e2e.latency.ms) AS 'Total: device to OpenSearch' WHERE appName = 'iot-opensearch-indexer' TIMESERIES"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Data ingest",
+      "description": "Estimate New Relic data ingest by data type and by instrumentation source, with a metered cross-check.",
+      "widgets": [
+        {
+          "title": "The story",
+          "layout": {
+            "column": 1,
+            "row": 1,
+            "width": 12,
+            "height": 2
+          },
+          "visualization": {
+            "id": "viz.markdown"
+          },
+          "rawConfiguration": {
+            "text": "# How much data does this instrumentation send to New Relic?\nEvery number here is `bytecountestimate()` summed per data type, divided by 1e9 for GB. **Read top to bottom:** total and monthly projection, then by data type, then by source, then check against billing, then the levers.\n\nSources: 4 .NET APM agents, the Debezium OTel agent, Fluent Bit logs, nri-bundle infra and K8s, the Kafka and Postgres collectors, and the AWS Metric Stream."
+          }
+        },
+        {
+          "title": "Step 1",
+          "layout": {
+            "column": 1,
+            "row": 3,
+            "width": 3,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.markdown"
+          },
+          "rawConfiguration": {
+            "text": "## 1. How much in total?\nLast 24 hours, then x30 for a month.\n\nSpans per trace is the multiplier on the tracing side: every extra hop adds spans for every reading."
+          }
+        },
+        {
+          "title": "Ingest, last 24 h (GB)",
+          "layout": {
+            "column": 4,
+            "row": 3,
+            "width": 3,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.billboard"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  1234567
+                ],
+                "query": "FROM Span, Transaction, TransactionError, IotTelemetryProcessed, Log, Metric, SystemSample, ProcessSample, NetworkSample, StorageSample, ContainerSample, K8sPodSample, K8sNodeSample, K8sContainerSample, K8sClusterSample, K8sDeploymentSample, K8sReplicasetSample, K8sVolumeSample, K8sEndpointSample, K8sServiceSample SELECT bytecountestimate()/1e9 AS 'GB / day' SINCE 1 day ago"
+              }
+            ]
+          }
+        },
+        {
+          "title": "Projected 30 days (GB)",
+          "layout": {
+            "column": 7,
+            "row": 3,
+            "width": 3,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.billboard"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  1234567
+                ],
+                "query": "FROM Span, Transaction, TransactionError, IotTelemetryProcessed, Log, Metric, SystemSample, ProcessSample, NetworkSample, StorageSample, ContainerSample, K8sPodSample, K8sNodeSample, K8sContainerSample, K8sClusterSample, K8sDeploymentSample, K8sReplicasetSample, K8sVolumeSample, K8sEndpointSample, K8sServiceSample SELECT bytecountestimate()/1e9*30 AS 'GB / month' SINCE 1 day ago"
+              }
+            ]
+          }
+        },
+        {
+          "title": "Spans per trace",
+          "layout": {
+            "column": 10,
+            "row": 3,
+            "width": 3,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.billboard"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  1234567
+                ],
+                "query": "FROM Span SELECT count(*)/uniqueCount(trace.id) AS 'spans / trace' SINCE 1 hour ago"
+              }
+            ]
+          }
+        },
+        {
+          "title": "Step 2",
+          "layout": {
+            "column": 1,
+            "row": 6,
+            "width": 3,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.markdown"
+          },
+          "rawConfiguration": {
+            "text": "## 2. By data type\nSpans, logs and metrics are billed the same per GB, but they grow for different reasons.\n\nSpans follow readings per second. Logs follow log lines per reading. Metrics follow scrape interval and series count, not traffic."
+          }
+        },
+        {
+          "title": "GB by data type, last 24 h",
+          "layout": {
+            "column": 4,
+            "row": 6,
+            "width": 4,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.bar"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  1234567
+                ],
+                "query": "FROM Span, Transaction, TransactionError, IotTelemetryProcessed, Log, Metric, SystemSample, ProcessSample, NetworkSample, StorageSample, ContainerSample, K8sPodSample, K8sNodeSample, K8sContainerSample, K8sClusterSample, K8sDeploymentSample, K8sReplicasetSample, K8sVolumeSample, K8sEndpointSample, K8sServiceSample SELECT bytecountestimate()/1e9 AS 'GB' FACET eventType() SINCE 1 day ago LIMIT 20"
+              }
+            ]
+          }
+        },
+        {
+          "title": "MB per hour by data type",
+          "layout": {
+            "column": 8,
+            "row": 6,
+            "width": 5,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.area"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  1234567
+                ],
+                "query": "FROM Span, Transaction, TransactionError, IotTelemetryProcessed, Log, Metric, SystemSample, ProcessSample, NetworkSample, StorageSample, ContainerSample, K8sPodSample, K8sNodeSample, K8sContainerSample, K8sClusterSample, K8sDeploymentSample, K8sReplicasetSample, K8sVolumeSample, K8sEndpointSample, K8sServiceSample SELECT bytecountestimate()/1e6 AS 'MB' FACET eventType() SINCE 1 day ago TIMESERIES 1 hour LIMIT 8"
+              }
+            ]
+          }
+        },
+        {
+          "title": "Step 3",
+          "layout": {
+            "column": 1,
+            "row": 9,
+            "width": 3,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.markdown"
+          },
+          "rawConfiguration": {
+            "text": "## 3. By source\nWhich instrumentation to tune first.\n\n**Spans:** the .NET agents plus `debezium-connect` (OTel).\n**Logs:** Fluent Bit via nri-bundle; unlinked lines are infra and K8s.\n**Metrics:** Kafka and Postgres collectors (Postgres also sends logs, see 3b), Metric Stream, and the rest."
+          }
+        },
+        {
+          "title": "Spans by service (MB, 24 h)",
+          "layout": {
+            "column": 4,
+            "row": 9,
+            "width": 3,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.bar"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  1234567
+                ],
+                "query": "FROM Span SELECT bytecountestimate()/1e6 AS 'MB' FACET entity.name SINCE 1 day ago LIMIT 10"
+              }
+            ]
+          }
+        },
+        {
+          "title": "Logs by service (MB, 24 h)",
+          "layout": {
+            "column": 7,
+            "row": 9,
+            "width": 3,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.bar"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  1234567
+                ],
+                "query": "FROM Log SELECT bytecountestimate()/1e6 AS 'MB' FACET if(entity.name IS NULL, 'unlinked (infra, K8s, other)', entity.name) SINCE 1 day ago LIMIT 10"
+              }
+            ]
+          }
+        },
+        {
+          "title": "Metrics by source (MB, 24 h)",
+          "layout": {
+            "column": 10,
+            "row": 9,
+            "width": 3,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.bar"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  1234567
+                ],
+                "query": "FROM Metric SELECT bytecountestimate()/1e6 AS 'MB' FACET if(collector.name = 'cloudwatch-metric-streams', 'AWS Metric Stream', if(metricName LIKE 'kafka.%', 'Kafka collector', if(metricName LIKE 'postgresql.%', 'Postgres collector', 'Other (APM, K8s, OTel)'))) SINCE 1 day ago"
+              }
+            ]
+          }
+        },
+        {
+          "title": "Step 3b",
+          "layout": {
+            "column": 1,
+            "row": 12,
+            "width": 3,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.markdown"
+          },
+          "rawConfiguration": {
+            "text": "## 3b. Postgres collector\n`nrpostgresql` sends metrics **and** three log events: top queries (every 60 s), query samples and query plans (15 s).\n\nPlans are usually the biggest. Turn `query_plan` off to cut them."
+          }
+        },
+        {
+          "title": "Postgres log events by type (MB, 24 h)",
+          "layout": {
+            "column": 4,
+            "row": 12,
+            "width": 5,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.bar"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  1234567
+                ],
+                "query": "FROM Log SELECT bytecountestimate()/1e6 AS 'MB' WHERE db.system.name = 'postgresql' FACET event.name SINCE 1 day ago"
+              }
+            ]
+          }
+        },
+        {
+          "title": "Postgres collector: logs vs metrics (MB, 24 h)",
+          "layout": {
+            "column": 9,
+            "row": 12,
+            "width": 4,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.bar"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  1234567
+                ],
+                "query": "FROM Log SELECT bytecountestimate()/1e6 AS 'Logs (MB)' WHERE db.system.name = 'postgresql' SINCE 1 day ago"
+              },
+              {
+                "accountIds": [
+                  1234567
+                ],
+                "query": "FROM Metric SELECT bytecountestimate()/1e6 AS 'Metrics (MB)' WHERE metricName LIKE 'postgresql.%' SINCE 1 day ago"
+              }
+            ]
+          }
+        },
+        {
+          "title": "Step 4",
+          "layout": {
+            "column": 1,
+            "row": 15,
+            "width": 3,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.markdown"
+          },
+          "rawConfiguration": {
+            "text": "## 4. Check against billing\n`bytecountestimate()` is an estimate. `NrConsumption` is the metered number.\n\nIf the two disagree by more than ~10-20%, trust `NrConsumption` and use the estimate for the split.\n\nInfra and K8s samples are shown separately because they dominate when traffic is low."
+          }
+        },
+        {
+          "title": "Metered ingest by usage type (GB, 7 d)",
+          "layout": {
+            "column": 4,
+            "row": 15,
+            "width": 5,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.bar"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  1234567
+                ],
+                "query": "FROM NrConsumption SELECT sum(GigabytesIngested) AS 'GB' FACET usageMetric SINCE 7 days ago LIMIT 20"
+              }
+            ]
+          }
+        },
+        {
+          "title": "Infra and K8s samples (MB, 24 h)",
+          "layout": {
+            "column": 9,
+            "row": 15,
+            "width": 4,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.bar"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  1234567
+                ],
+                "query": "FROM SystemSample, ProcessSample, NetworkSample, StorageSample, ContainerSample, K8sPodSample, K8sNodeSample, K8sContainerSample, K8sClusterSample, K8sDeploymentSample, K8sReplicasetSample, K8sVolumeSample, K8sEndpointSample, K8sServiceSample SELECT bytecountestimate()/1e6 AS 'MB' FACET eventType() SINCE 1 day ago LIMIT 12"
+              }
+            ]
+          }
+        },
+        {
+          "title": "Step 5: levers",
+          "layout": {
+            "column": 1,
+            "row": 18,
+            "width": 12,
+            "height": 3
+          },
+          "visualization": {
+            "id": "viz.markdown"
+          },
+          "rawConfiguration": {
+            "text": "## 5. What to turn down\n| Source | Lever |\n|---|---|\n| Spans, Debezium, indexer | `deviceSimulator.deviceCount` (readings/s) |\n| Logs | `logging.level`, `logging.perMessageLevel=Debug` hides per-message lines |\n| Kafka collector | scrape interval in `values-otel-kafka.yaml` |\n| Postgres collector | `events.db.server.query_plan.enabled: false`, or the collection intervals in `values-otel-postgres.yaml` |\n| AWS Metric Stream | `metric_stream_namespaces` in `terraform.tfvars` |\n| nri-bundle | `lowDataMode: true` (already on) |"
           }
         }
       ]

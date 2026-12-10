@@ -126,6 +126,8 @@ Relic's [Kafka OpenTelemetry docs](https://docs.newrelic.com/docs/opentelemetry/
 - **Dashboard:** `make infra-up` creates it from [deploy/newrelic/kafka-dashboard.json](deploy/newrelic/kafka-dashboard.json)
   ([dashboard.tf](infra/terraform/dashboard.tf)), swapping in your account ID; the `kafka_dashboard_url`
   output has the link. To import by hand instead (Dashboards → Import), edit `accountIds` from `1234567` to yours.
+  The **Gaps explained** page walks the three span-less gaps (IoT Core, MSK wait, commit-to-capture) in trace order.
+  The **Data ingest** page estimates GB ingested by data type and by instrumentation source, with an `NrConsumption` cross-check.
 - **Alerts:** [deploy/newrelic/kafka-alerts.graphql](deploy/newrelic/kafka-alerts.graphql) has
   NerdGraph mutations for high consumer lag and for a consumer group with no members.
 - **Quick check:**
